@@ -36,7 +36,7 @@ CURRENT_REPORT = os.path.join(DATA, "current_report.xlsx")
 PORT = int(os.environ.get("DEADSTOCK_PORT", "0") or 0)  # 0 = النظام يختار بورت فاضي
 PORT_FILE = os.path.join(DATA, ".deadstock_port")
 PING_PATH = "/__deadstock_ping"
-PING_BODY = "deadstock-app/1"
+PING_BODY = "deadstock-app/2"
 
 os.makedirs(DATA, exist_ok=True)
 
@@ -230,10 +230,20 @@ body{margin:0;background:var(--bg);color:#17202E;font-family:"Segoe UI",Tahoma,"
 header{background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;padding:18px 16px 22px}
 header h1{margin:0;font-size:20px;font-weight:700}
 header .sub{opacity:.85;font-size:13px;margin-top:4px}
-.wrap{padding:14px 12px 40px;max-width:760px;margin:0 auto}
+.tabs{position:sticky;top:0;z-index:9;display:flex;gap:2px;overflow-x:auto;background:#fff;border-bottom:1px solid #E3E9F2;box-shadow:0 2px 6px rgba(16,24,40,.07);padding:0 8px}
+.tabs::-webkit-scrollbar{height:0}
+.tabs button{flex:0 0 auto;width:auto;margin:0;padding:13px 15px;background:transparent;color:#41506B;border:0;border-bottom:3px solid transparent;border-radius:0;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.tabs button:hover{color:var(--navy);background:#F5F8FE}
+.tabs button[aria-selected=true]{color:var(--navy);border-bottom-color:var(--navy);background:#fff}
+.tabs button:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+.tabs .n{display:inline-block;background:var(--light);color:var(--navy);border-radius:999px;padding:0 7px;font-size:12px;font-weight:700;margin-inline-start:6px}
+.tabs button[aria-selected=true] .n{background:var(--navy);color:#fff}
+.wrap{padding:14px 14px 40px;max-width:1120px;margin:0 auto}
+.tab{display:none}
+.tab.active{display:block}
 .card{background:#fff;border-radius:14px;padding:14px;margin:12px 0;box-shadow:0 1px 3px rgba(16,24,40,.08)}
 .kpi{display:flex;gap:10px;flex-wrap:wrap}
-.kpi .box{flex:1 1 140px;background:#fff;border-radius:14px;padding:12px;box-shadow:0 1px 3px rgba(16,24,40,.08)}
+.kpi .box{flex:1 1 200px;background:#fff;border-radius:14px;padding:12px;box-shadow:0 1px 3px rgba(16,24,40,.08)}
 .kpi .box .lbl{font-size:12px;color:var(--grey)}
 .kpi .box .val{font-size:22px;font-weight:700;color:var(--navy);margin-top:2px}
 .kpi .box .note{font-size:12px;color:var(--grey)}
@@ -259,22 +269,95 @@ a.btn{display:inline-block;text-decoration:none;color:var(--navy);font-size:13px
 .footer{text-align:center;color:var(--grey);font-size:12px;margin-top:18px}
 """
 
+# التبويبات: المفتاح اللي بيتبني منه الشاشة، والاسم اللي على الزرار
+TABS = [
+    ("overview", "نظرة عامة"),
+    ("cats", "حسب التصنيف"),
+    ("whs", "حسب المخزن"),
+    ("items", "أعلى الأصناف"),
+    ("issues", "مراجعة"),
+    ("refresh", "تحديث التقرير"),
+]
 
-def page(title, body, header_sub=""):
+TAB_SCRIPT = """
+(function(){
+  var bar = document.getElementById('tabs');
+  if (!bar) { return; }
+  var btns = [].slice.call(bar.querySelectorAll('button'));
+  var panes = [].slice.call(document.querySelectorAll('section.tab'));
+  function names() { return btns.map(function(b) { return b.getAttribute('data-tab'); }); }
+  function show(name, focus) {
+    var all = names();
+    if (all.indexOf(name) < 0) { name = all[0]; }
+    btns.forEach(function(b) {
+      var on = b.getAttribute('data-tab') === name;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) { b.focus(); }
+    });
+    panes.forEach(function(p) { p.classList.toggle('active', p.id === 'tab-' + name); });
+    if (location.hash !== '#' + name) {
+      try { history.replaceState(null, '', '#' + name); } catch (e) { location.hash = name; }
+    }
+    window.scrollTo(0, 0);
+  }
+  bar.addEventListener('click', function(e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (b) { show(b.getAttribute('data-tab'), false); }
+  });
+  bar.addEventListener('keydown', function(e) {
+    var i = names().indexOf(document.activeElement.getAttribute('data-tab'));
+    if (i < 0) { return; }
+    var all = names();
+    if (e.key === 'ArrowLeft') { e.preventDefault(); show(all[(i + 1) % all.length], true); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); show(all[(i - 1 + all.length) % all.length], true); }
+  });
+  window.addEventListener('hashchange', function() { show((location.hash || '').slice(1), false); });
+  show((location.hash || '').slice(1), false);
+})();
+"""
+
+
+def page(title, sections, labels=None, header_sub="", active="overview", banner=""):
+    """sections: dict key -> HTML. المفاتيح من TABS، وكل واحد بيطلع شاشة (تبويب) لوحده."""
+    labels = labels or dict(TABS)
+    keys = [k for k, _ in TABS if k in sections]
+    if not keys:
+        keys = list(sections)
+    if active not in keys:
+        active = keys[0]
+    nav = []
+    for k in keys:
+        label = labels.get(k, k)
+        extra = ""
+        if isinstance(label, tuple):
+            label, extra = label
+            extra = '<span class="n">%s</span>' % esc(extra)
+        on = k == active
+        nav.append('<button type="button" role="tab" data-tab="%s" aria-selected="%s" '
+                   'aria-controls="tab-%s" tabindex="%s">%s%s</button>'
+                   % (k, "true" if on else "false", k, "0" if on else "-1", esc(label), extra))
+    body = []
+    for k in keys:
+        body.append('<section class="tab%s" id="tab-%s" role="tabpanel">%s</section>'
+                    % (" active" if k == active else "", k, sections[k]))
     return """<!doctype html>
 <html dir="rtl" lang="ar"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%s</title><style>%s</style></head>
 <body>
 <header><h1>تقرير الديد ستوك</h1><div class="sub">%s</div></header>
-<div class="wrap">%s
+<nav class="tabs" id="tabs" role="tablist">%s</nav>
+<div class="wrap">%s%s
 <div class="footer">البرنامج بيشتغل على جهازك — مفيش أي بيانات بتطلع على الإنترنت</div>
-</div></body></html>""" % (esc(title), CSS, header_sub, body)
+</div>
+<script>%s</script>
+</body></html>""" % (esc(title), CSS, header_sub, "".join(nav), banner, "".join(body), TAB_SCRIPT)
 
 
-# --------------------------------------------------------------------- الصفحة الرئيسية
+# --------------------------------------------------------------------- الشاشات
 
-def dashboard(msg="", err=""):
+def dashboard(msg="", err="", active="overview"):
     con = connect()
     cur = con.cursor()
     periods = [dict(r) for r in cur.execute("SELECT * FROM periods ORDER BY period DESC")]
@@ -300,17 +383,23 @@ def dashboard(msg="", err=""):
     top = [dict(r) for r in cur.execute(
         "SELECT company, whs, item, category, price, on_hand, value, l_rec, l_iss FROM items "
         "ORDER BY value DESC LIMIT 25")]
-    n_issues = cur.execute("SELECT COUNT(*) FROM issues").fetchone()[0]
+    issues = [dict(r) for r in cur.execute(
+        "SELECT company, kind, whs, item, details FROM issues ORDER BY kind, company, whs, item")]
+    n_issues = len(issues)
+    hist = [dict(r) for r in cur.execute("SELECT period, report_date FROM periods ORDER BY period DESC LIMIT 6")]
     con.close()
 
     cls = "down" if change < 0 else "up"
-    out = []
+    banner = ""
     if msg:
-        out.append('<div class="ok">%s</div>' % esc(msg))
+        banner += '<div class="ok">%s</div>' % esc(msg)
     if err:
-        out.append('<div class="err">%s</div>' % esc(err))
+        banner += '<div class="err">%s</div>' % esc(err)
+    sections = {}
+    labels = dict(TABS)
 
-    out.append('<div class="kpi">')
+    # ---------------- نظرة عامة
+    out = ['<div class="kpi">']
     out.append('<div class="box"><div class="lbl">إجمالي قيمة الديد ستوك</div><div class="val">%s</div>'
                '<div class="note">جنيه مصري</div></div>' % money(total_value))
     out.append('<div class="box"><div class="lbl">عدد الأصناف</div><div class="val">%s</div>'
@@ -332,8 +421,16 @@ def dashboard(msg="", err=""):
                % ("{:,}".format(total_items), money(total_value), cls, money(abs(change))))
     out.append('</table></div>')
 
+    if len(hist) > 1:
+        out.append('<div class="card"><h2>اللقطات المحفوظة</h2><table><tr><th>الفترة</th><th>تاريخ التقرير</th></tr>')
+        for h in hist:
+            out.append('<tr><td>%s</td><td>%s</td></tr>' % (esc(h["period"]), esc(h["report_date"])))
+        out.append('</table></div>')
+    sections["overview"] = "".join(out)
+
+    # ---------------- حسب التصنيف
     maxv = max([c["value"] for c in cats], default=1) or 1
-    out.append('<div class="card"><h2>حسب التصنيف</h2><table>')
+    out = ['<div class="card"><h2>حسب التصنيف</h2><table>']
     out.append('<tr><th>التصنيف</th><th>أصناف</th><th>القيمة</th><th>%</th></tr>')
     for c in cats[:14]:
         w = max(2, int(100 * c["value"] / maxv))
@@ -342,9 +439,14 @@ def dashboard(msg="", err=""):
                    % (esc(c["category"].replace(" Dead stock", " ")), w, esc(c["company"]),
                       c["n_items"], money(c["value"]), pct(c["share"])))
     out.append('</table></div>')
+    if len(cats) > 14:
+        out.append('<div class="muted">فيه %d تصنيف في التقرير، دي أعلى 14 بالقيمة.</div>' % len(cats))
+    sections["cats"] = "".join(out)
+    labels["cats"] = ("حسب التصنيف", str(len(cats)))
 
+    # ---------------- حسب المخزن
     maxw = max([w["value"] for w in whs], default=1) or 1
-    out.append('<div class="card"><h2>حسب المخزن</h2><table>')
+    out = ['<div class="card"><h2>حسب المخزن</h2><table>']
     out.append('<tr><th>المخزن</th><th>أصناف</th><th>القيمة</th><th>%</th></tr>')
     for w in whs:
         width = max(2, int(100 * w["value"] / maxw))
@@ -354,37 +456,53 @@ def dashboard(msg="", err=""):
                    % (esc(w["whs"]), esc(w["company"]), width, w["n_items"],
                       money(w["value"]), pct(w["share"])))
     out.append('</table></div>')
+    sections["whs"] = "".join(out)
+    labels["whs"] = ("حسب المخزن", str(len(whs)))
 
-    out.append('<div class="card"><h2>أعلى الأصناف قيمة</h2><table>')
+    # ---------------- أعلى الأصناف
+    out = ['<div class="card"><h2>أعلى 25 صنف بالقيمة</h2><table>']
     out.append('<tr><th>الصنف</th><th>مخزن</th><th>كمية</th><th>قيمة</th></tr>')
     for t in top:
         out.append('<tr><td>%s<div class="muted">%s</div></td><td>%s</td><td>%s</td><td>%s</td></tr>'
                    % (esc(t["item"]), esc(t["category"].replace(" Dead stock", "")), esc(t["whs"]),
                       "{:,.0f}".format(num(t["on_hand"])), money(t["value"])))
-    out.append('</table><div class="muted">%s صنف محتاج مراجعة في شيت Issues.</div></div>' % n_issues)
+    out.append('</table></div>')
+    sections["items"] = "".join(out)
 
-    out.append("""<div class="card" id="refresh"><h2>تحديث من تصدير M3 جديد</h2>
+    # ---------------- مراجعة
+    out = ['<div class="card"><h2>أصناف محتاجة مراجعة</h2>']
+    if issues:
+        out.append('<div class="muted">%s صنف. دي الأصناف اللي البرنامج مش عارف يحسب لها قيمة صح، '
+                   'شوفها في التقرير قبل ما تعتمده.</div>' % "{:,}".format(n_issues))
+        out.append('<table><tr><th>المشكلة</th><th>الشركة</th><th>المخزن</th><th>الصنف</th><th>تفاصيل</th></tr>')
+        for it in issues:
+            out.append('<tr><td><span class="tag">%s</span></td><td>%s</td><td>%s</td><td>%s</td>'
+                       '<td class="muted">%s</td></tr>'
+                       % (esc(it["kind"]), esc(it["company"]), esc(it["whs"]), esc(it["item"]),
+                          esc(it["details"])))
+        out.append('</table>')
+    else:
+        out.append('<div class="ok">مفيش أصناف محتاجة مراجعة في التقرير الحالي.</div>')
+    out.append('</div>')
+    sections["issues"] = "".join(out)
+    labels["issues"] = ("مراجعة", str(n_issues))
+
+    # ---------------- تحديث
+    out = ["""<div class="card" id="refresh"><h2>تحديث من تصدير M3 جديد</h2>
 <form class="refresh" method="post" action="/refresh" enctype="multipart/form-data">
-<div class="muted">ارفع تصدير المخزون من M3. البرنامج هيبني تقرير جديد ويحدّث الأرقام اللي فوق.
+<div class="muted">ارفع تصدير المخزون من M3. البرنامج هيبني تقرير جديد ويحدّث الأرقام.
 الأسعار والتصنيفات بتتوارث من التقرير الحالي (%s).</div>
 <label>تصدير S.W1 (اختياري لو مش هتحدّثها)</label>
 <input type="file" name="exp_sw1" accept=".xlsx">
 <label>تصدير S.A.I (اختياري لو مش هتحدّثها)</label>
 <input type="file" name="exp_sai" accept=".xlsx">
 <button type="submit">تحديث التقرير</button>
-</form></div>""" % esc(period))
+</form></div>""" % esc(period)]
+    sections["refresh"] = "".join(out)
 
-    con = connect()
-    hist = [dict(r) for r in con.execute("SELECT period, report_date FROM periods ORDER BY period DESC LIMIT 6")]
-    con.close()
-    if len(hist) > 1:
-        out.append('<div class="card"><h2>اللقطات المحفوظة</h2><table><tr><th>الفترة</th><th>تاريخ التقرير</th></tr>')
-        for h in hist:
-            out.append('<tr><td>%s</td><td>%s</td></tr>' % (esc(h["period"]), esc(h["report_date"])))
-        out.append('</table></div>')
-
-    return page("الديد ستوك", "".join(out),
-                "الفترة %s &nbsp;•&nbsp; تاريخ التقرير %s" % (esc(period), esc(rdate)))
+    return page("الديد ستوك", sections, labels=labels,
+                header_sub="الفترة %s &nbsp;•&nbsp; تاريخ التقرير %s" % (esc(period), esc(rdate)),
+                active=active, banner=banner)
 
 
 # --------------------------------------------------------------------- التحديث
@@ -488,13 +606,13 @@ class Handler(BaseHTTPRequestHandler):
                 if name:
                     files[name] = (filename or "", part.get_payload(decode=True) or b"")
         except Exception:
-            return self._send(dashboard(err="مش قادر أقرا الملفات المرفوعة."))
+            return self._send(dashboard(err="مش قادر أقرا الملفات المرفوعة.", active="refresh"))
 
         log = []
         ok, err = run_refresh(files, log)
         if ok:
-            return self._send(dashboard(msg=ok))
-        return self._send(dashboard(err=err + "\n" + "\n".join(log)[-1500:]))
+            return self._send(dashboard(msg=ok, active="refresh"))
+        return self._send(dashboard(err=err + "\n" + "\n".join(log)[-1500:], active="refresh"))
 
 
 def running_instance_url():
