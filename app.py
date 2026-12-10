@@ -21,6 +21,7 @@ import threading
 import time
 import traceback
 import urllib.parse
+import urllib.request
 import webbrowser
 from contextlib import redirect_stdout
 from datetime import datetime
@@ -32,7 +33,10 @@ BASE = os.path.dirname(os.path.abspath(sys.argv[0] if getattr(sys, "frozen", Fal
 DATA = BASE  # كل حاجة في نفس الفولدر: مفيش مجلدات جوه بعض
 DB_PATH = os.path.join(DATA, "dead_stock.db")
 CURRENT_REPORT = os.path.join(DATA, "current_report.xlsx")
-PORT = int(os.environ.get("DEADSTOCK_PORT", "8765"))
+PORT = int(os.environ.get("DEADSTOCK_PORT", "0") or 0)  # 0 = النظام يختار بورت فاضي
+PORT_FILE = os.path.join(DATA, ".deadstock_port")
+PING_PATH = "/__deadstock_ping"
+PING_BODY = "deadstock-app/1"
 
 os.makedirs(DATA, exist_ok=True)
 
@@ -459,6 +463,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
+            if self.path.startswith(PING_PATH):
+                return self._send(PING_BODY, ctype="text/plain; charset=utf-8")
             if self.path.startswith("/health"):
                 return self._send("ok", ctype="text/plain; charset=utf-8")
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -491,24 +497,62 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(dashboard(err=err + "\n" + "\n".join(log)[-1500:]))
 
 
+def running_instance_url():
+    """لو النسخة دي شغالة خلاص، رجّع اللينك بتاعها. بنتأكد إن السيرفر بتاعنا مش بتاع برنامج تاني."""
+    try:
+        with open(PORT_FILE, "r", encoding="ascii") as f:
+            p = int((f.read() or "").strip())
+    except Exception:
+        return None
+    if not p:
+        return None
+    url = "http://127.0.0.1:%d/" % p
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + PING_PATH, timeout=1.0) as r:
+            if r.read().decode("utf-8", "ignore").strip() == PING_BODY:
+                return url
+    except Exception:
+        return None
+    return None
+
+
 def main():
     no_browser = "--no-browser" in sys.argv
     if not os.path.exists(DB_PATH):
         src = CURRENT_REPORT if os.path.exists(CURRENT_REPORT) else None
         if src:
             rebuild_db(src)
-    url = "http://127.0.0.1:%d/" % PORT
-    try:
-        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    except OSError:
-        # البرنامج شغال خلاص على نفس البورت: افتح التاب في المتصفح واقفل بهدوء
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
+    url = running_instance_url()
+    if url:
+        # النسخة دي شغالة خلاص: افتح التاب بتاعها واقفل بهدوء
+        print("تطبيق الديد ستوك شغال خلاص على %s" % url, flush=True)
+        if not no_browser:
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
         return
-    print("تطبيق الديد ستوك شغال على %s" % url)
-    print("سيب الشاشة دي مفتوحة. اقفلها عشان توقف البرنامج.")
+
+    # مش بنحجز بورت ثابت: بنسيب النظام يدينا بورت فاضي عشان منصطدمش ببرنامج تاني.
+    srv = None
+    for p in ([PORT] if PORT else []) + [0, 0, 0]:
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", p), Handler)
+            break
+        except OSError:
+            srv = None
+    if srv is None:
+        print("Could not start the local server on this PC.", flush=True)
+        return
+    port = srv.server_address[1]
+    url = "http://127.0.0.1:%d/" % port
+    try:
+        with open(PORT_FILE, "w", encoding="ascii") as f:
+            f.write(str(port))
+    except Exception:
+        pass
+    print("تطبيق الديد ستوك شغال على %s" % url, flush=True)
+    print("سيب الشاشة دي مفتوحة. اقفلها عشان توقف البرنامج.", flush=True)
     if not no_browser:
         threading.Thread(target=lambda: (time.sleep(0.8), webbrowser.open(url)), daemon=True).start()
     try:

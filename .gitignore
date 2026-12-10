@@ -1,0 +1,6 @@
+.deadstock_port
+build/
+build_out/
+dist/
+__pycache__/
+*.pyc
