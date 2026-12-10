@@ -41,6 +41,59 @@ PING_BODY = "deadstock-app/2"
 
 os.makedirs(DATA, exist_ok=True)
 
+# --------------------------------------------------------------------- اللغة / language
+LANG = "ar"          # "ar" أو "en" — بتتحفظ في config.json
+LANG_PAIRS = [('تقرير الديد ستوك', 'Dead Stock Report'), ('البرنامج بيشتغل على جهازك — مفيش أي بيانات بتطلع على الإنترنت', 'Runs on your machine — no data goes to the internet'), ('إجمالي قيمة الديد ستوك', 'Total dead stock value'), ('التغيير عن الفترة السابقة', 'Change vs previous period'), ('أعلى 25 صنف بالقيمة', 'Top 25 items by value'), ('مفيش أصناف محتاجة مراجعة في التقرير الحالي.', 'No items need review in the current report.'), ('أصناف محتاجة مراجعة', 'Items needing review'), ('اللقطات المحفوظة', 'Saved snapshots'), ('تحديث من تصدير M3 جديد', 'Update from a new M3 export'), ('ارفع تصدير المخزون من M3. البرنامج هيبني تقرير جديد ويحدّث الأرقام.', 'Upload the inventory export from M3. The program builds a new report and updates the figures.'), ('تصدير S.W1 (اختياري لو مش هتحدّثها)', 'S.W1 export (optional if you are not updating it)'), ('تصدير S.A.I (اختياري لو مش هتحدّثها)', 'S.A.I export (optional if you are not updating it)'), ('أو ضيف لقطات قديمة (تقرير قديم فيه شيتات زي S.W1-150626) عشان المقارنة بين تاريخين والترند الربع سنوي يشتغلوا.', 'Or add old snapshots (an older report with sheets like S.W1-150626) so the two-date comparison and the quarterly trend work.'), ('لقطات قديمة (اختياري)', 'Old snapshots (optional)'), ('إضافة اللقطات', 'Add the snapshots'), ('تحديث التقرير', 'Update report'), ('ملخص الشركات', 'Company summary'), ('حسب التصنيف', 'By category'), ('حسب المخزن', 'By warehouse'), ('أعلى الأصناف', 'Top items'), ('نظرة عامة', 'Overview'), ('مراجعة', 'Review'), ('منتج تام', 'Finished goods'), ('نصف مصنع', 'Semi-finished'), ('تحت التشغيل', 'In progress'), ('غير محدد', 'Unclassified'), ('خام', 'Raw material'), ('زي الشيت', 'Like the sheet'), ('جدول', 'Table'), ('رسم', 'Chart'), ('بطاقات', 'Cards'), ('مفيش بيانات كفاية للرسم.', 'Not enough data to draw a chart.'), ('مفيش لقطات محفوظة لسه.', 'No snapshots saved yet.'), ('الشركتين مع بعض', 'Both companies'), ('الشركتين', 'Both companies'), ('عدد الأصناف', 'Number of items'), ('تاريخ التقرير', 'Report date'), ('الشركات', 'Companies'), ('الشركة', 'Company'), ('الشكل', 'Layout'), ('النوع', 'Type'), ('المخزن', 'Warehouse'), ('الفرق', 'Change'), ('الإجمالي', 'Total'), ('أصناف', 'Items'), ('القيمة', 'Value'), ('التغيير', 'Change'), ('الصنف', 'Item'), ('مخزن', 'Warehouse'), ('كمية', 'Qty'), ('قيمة', 'Value'), ('التصنيف', 'Category'), ('المشكلة', 'Issue'), ('تفاصيل', 'Details'), ('الفترة', 'Period'), ('جنيه مصري', 'EGP'), ('اعرض', 'Show'), ('الديد ستوك', 'Dead Stock'), ('مفيش ملف مرفوع. اختار تصدير M3 الأول.', 'No file uploaded. Choose the M3 export first.'), ('مش لاقي ملف deadstock.py جنب البرنامج.', 'Cannot find deadstock.py next to the program.'), ('حصل خطأ وانت بتبني التقرير. التفاصيل تحت.', 'Something went wrong while building the report. Details below.'), ('التقرير الجديد ماتعملش.', 'The new report was not created.'), ('مفيش لقطات في الملف ده — لازم شيتات باسم الشركة والفترة، زي S.W1-150626.', 'No snapshots in this file - it needs sheets named company-period, like S.W1-150626.'), ('خطأ غير معروف', 'unknown error'), ('مش قادر أقرا الملفات المرفوعة.', 'Cannot read the uploaded files.'), ('<label>من ', '<label>From '), ('<label>إلى ', '<label>To '), ('الأصناف المرشحة', 'Candidates'), ('رفع تصدير جديد', 'Upload a new export'), ('التغييرات', 'Changes'), ('الأصناف', 'Items'), ('ملاحظات', 'Notes'), ('مفيش بيانات كفاية للرسم.', 'Not enough data to draw a chart.'), ('السعر صفر في التقرير السابق', 'Price is zero in the previous report'), ('سعر = صفر', 'Price = 0'), ('ناقص سعر', 'Missing price'), ('ناقص تصنيف', 'Missing category'), ('السعر صفر في التقرير السابق ومفيش سعر بديل', 'Price is zero in the previous report and there is no fallback price'), ('مفيش سعر للصنف — القيمة اتحسبت صفر', 'No price for this item - its value was counted as zero'), ('الصنف مش متصنّف', 'Item has no category'), ('متابعة', 'Tracked'), ('اتنقل مخزن', 'Moved warehouse'), ('%vs ', '% vs '), ('مصدر الرقم', 'Source of this figure'), ('الكمية', 'Qty'), ('من التقرير', 'From report'), ('آخر صرف', 'Last issue'), ('سعر', 'Price'), ('جنيه', 'EGP'), ('مفيش أصناف مطابقة.', 'No matching items.'), ('بيعرض أول 400 صنف.', 'Showing the first 400 items.'), ('مفيش تقرير محفوظ.', 'No saved report.'), ('صنف', 'items')]
+LANG_REGEX = [('عندك لقطة واحدة محفوظة \\(([0-9/]+)\\) — المقارنة بين تاريخين والترند الربع سنوي محتاجين لقطات أقدم\\. كل مرة ترفع تصدير جديد من تبويب «رفع تصدير جديد» الصفحة بتحفظ لقطة في المتصفح، وبعد كده تقدر تقارن بينهم\\.', 'You have one saved snapshot (\\1). The two-date comparison and the quarterly trend need older snapshots: every new export you upload saves a snapshot in this browser, and from then on you can compare them.'), ('مقارنة ([^<]+) مع ([^<]+)</h2>', 'Comparing \\1 with \\2</h2>'), ('الترند الربع سنوي — ([^<]+)</h2>', 'Quarterly trend — \\1</h2>'), ('نصيب كل نوع من ([^<]+)</h2>', 'Share of each type at \\1</h2>'), ('([^<]+) مقابل ([^<]+)</h2>', '\\1 vs \\2</h2>'), ('كان ([0-9,]+) في ([0-9/]+)', 'was \\1 on \\2'), ('>عن ([0-9]{2}/[0-9]{2}/[0-9]{4})', '>vs \\1'), ('الأساس: أصناف عليها مخزون ومفيش لها صرف في آخر (\\d+) شهر \\(Life time Issued\\)، والنوع بيتحدد من كود المخزن: FG منتج تام، RM خام، SF نصف مصنع، PR تحت التشغيل\\.', 'Basis: items with stock and no issue in the last \\1 months (Life time Issued); type comes from the warehouse code: FG finished goods, RM raw material, SF semi-finished, PR in progress.'), ('عندك لقطة واحدة محفوظة \\(([^<]+)\\) — المقارنة بين تاريخين والترند الربع سنوي محتاجين لقطات أقدم\\. ارفع التقرير القديم من تبويب «تحديث التقرير» في خانة «لقطات قديمة»، أو ابعت الملف وأنا أستورده\\.', 'You have one saved snapshot (\\1). The two-date comparison and the quarterly trend need older snapshots: add the old report in the «Update report» tab under «Old snapshots».'), ('فيه (\\d+) تصنيف في التقرير، دي أعلى 14 بالقيمة\\.', 'The report has \\1 categories; these are the top 14 by value.'), ('([0-9,]+) صنف\\. دي الأصناف اللي البرنامج مش عارف يحسب لها قيمة صح، شوفها في التقرير قبل ما تعتمده\\.', '\\1 items. The program cannot value these correctly; check them in the report before you sign off.'), ('أقل بـ ([^<]+) عن الفترة السابقة', 'down \\1 vs the previous period'), ('أكتر بـ ([^<]+) عن الفترة السابقة', 'up \\1 vs the previous period'), ('مخزن ([A-Z0-9][A-Z0-9, ]*)', 'Warehouse \\1'), ('الفترة ([^<]+) &nbsp;•&nbsp; تاريخ التقرير ([^<]+)<', 'Period \\1 &nbsp;•&nbsp; Report date \\2<'), ('الأسعار والتصنيفات بتتوارث من التقرير الحالي \\(([^<]+)\\)', 'Prices and categories carry over from the current report (\\1)'), ('تم التحديث ✔ — ([0-9,]+) صنف في ([^<]+)\\. التقرير الجديد محفوظ جنب البرنامج\\.', 'Updated ✔ — \\1 items in \\2. The new report is saved next to the program.'), ('اتضافت (\\d+) لقطة: ([^<]+) — ([0-9,]+) صنف\\.', 'Added \\1 snapshot(s): \\2 — \\3 items.'), ('البرنامج وقف: ([^<]+)<', 'The program stopped: \\1<'), ('الأساس: أصناف عليها مخزون وقيمتها أكبر من صفر، ومفيش لها صرف في آخر (\\d+) شهر\\. القيمة = الكمية × السعر في التقرير\\.', 'Basis: items with stock and a value above zero that had no issue in the last \\1 months. Value = quantity x price in the report.')]
+_LANG_PAIRS = sorted(LANG_PAIRS, key=lambda kv: -len(kv[0]))
+_LANG_REGEX = [(re.compile(a), b) for a, b in LANG_REGEX]
+
+
+def load_lang():
+    global LANG
+    try:
+        with open(os.path.join(DATA, "config.json"), encoding="utf-8") as f:
+            LANG = (json.load(f).get("lang") or "ar")
+    except Exception:
+        LANG = "ar"
+    if LANG not in ("ar", "en"):
+        LANG = "ar"
+
+
+def save_lang(code):
+    global LANG
+    if code not in ("ar", "en"):
+        return
+    LANG = code
+    path = os.path.join(DATA, "config.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except Exception:
+        cfg = {}
+    cfg["lang"] = code
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def tr(html):
+    """بيترجم نصوص الواجهة لو اللغة إنجليزي. بيانات التقرير نفسها مش بتتغير."""
+    if LANG != "en":
+        return html
+    for pat, rep in _LANG_REGEX:
+        html = pat.sub(rep, html)
+    for ar, en in _LANG_PAIRS:
+        if ar in html:
+            html = html.replace(ar, en)
+    return html
+
+
+load_lang()
+
+
 # --------------------------------------------------------------------- قاعدة البيانات
 
 SCHEMA = """
@@ -207,7 +260,7 @@ def rebuild_db(report_path):
 def money(v, short=False):
     v = num(v)
     if short and abs(v) >= 1_000_000:
-        return "%.2f مليون" % (v / 1_000_000)
+        return ("%.2fM" if LANG == "en" else "%.2f مليون") % (v / 1_000_000)
     return "{:,.0f}".format(v)
 
 
@@ -300,6 +353,22 @@ button.small{width:auto;margin:0;padding:7px 14px;font-size:13px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px}
 .tot-strip{display:flex;gap:14px;align-items:baseline;font-size:15px}
 .tot-strip b{font-size:20px;color:var(--navy)}
+header{position:relative}
+.lang{position:absolute;inset-inline-end:14px;top:14px;background:rgba(255,255,255,.18);color:#fff;
+  border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:5px 13px;font-size:12.5px;
+  text-decoration:none;font-weight:600}
+.lang:hover{background:rgba(255,255,255,.3)}
+html[dir=ltr] th,html[dir=ltr] td{text-align:left}
+html[dir=ltr] .basis,html[dir=ltr] .note{text-align:left}
+[data-drill]{cursor:zoom-in}
+[data-drill]:hover{background:#F3F7FF}
+.dlg{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:60}
+.dlg .panel{background:#fff;border-radius:14px;max-width:820px;width:100%;max-height:86vh;overflow:auto;padding:16px;position:relative}
+.dlg .x{position:absolute;inset-inline-end:12px;top:10px;background:#EEF2F9;color:#17202E;border:0;border-radius:8px;padding:4px 10px;font-size:14px;cursor:pointer;width:auto;margin:0}
+.dlg h3{margin:0 0 8px;color:var(--navy);font-size:16px}
+.dlg .src{font-size:13px;color:#25324A;margin:2px 0}
+.dlg table.drill{font-size:12.5px}
+.dlg .muted{font-size:12px}
 """
 
 # التبويبات: المفتاح اللي بيتبني منه الشاشة، والاسم اللي على الزرار
@@ -312,6 +381,28 @@ TABS = [
     ("issues", "مراجعة"),
     ("refresh", "تحديث التقرير"),
 ]
+
+DRILL_SCRIPT = """
+(function(){
+  function close(){ var d=document.getElementById('dlg'); if(d){ d.remove(); } }
+  document.addEventListener('dblclick', function(e){
+    var el = e.target && e.target.closest ? e.target.closest('[data-drill]') : null;
+    if(!el){ return; }
+    var key = el.getAttribute('data-drill');
+    fetch('/?drill=' + encodeURIComponent(key)).then(function(r){ return r.text(); }).then(function(h){
+      close();
+      var d = document.createElement('div');
+      d.className = 'dlg'; d.id = 'dlg';
+      d.innerHTML = '<div class="panel"><button class="x" type="button">✕</button>' + h + '</div>';
+      d.addEventListener('click', function(ev){
+        if(ev.target === d || (ev.target.className || '').indexOf('x') >= 0){ close(); }
+      });
+      document.body.appendChild(d);
+    });
+  });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ close(); } });
+})();
+"""
 
 TAB_SCRIPT = """
 (function(){
@@ -352,7 +443,7 @@ TAB_SCRIPT = """
 """
 
 
-def page(title, sections, labels=None, header_sub="", active="overview", banner=""):
+def page(title, sections, labels=None, header_sub="", active="overview", banner="", lang_link=""):
     """sections: dict key -> HTML. المفاتيح من TABS، وكل واحد بيطلع شاشة (تبويب) لوحده."""
     labels = labels or dict(TABS)
     keys = [k for k, _ in TABS if k in sections]
@@ -375,18 +466,20 @@ def page(title, sections, labels=None, header_sub="", active="overview", banner=
     for k in keys:
         body.append('<section class="tab%s" id="tab-%s" role="tabpanel">%s</section>'
                     % (" active" if k == active else "", k, sections[k]))
-    return """<!doctype html>
-<html dir="rtl" lang="ar"><head><meta charset="utf-8">
+    html = """<!doctype html>
+<html dir="%s" lang="%s"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%s</title><style>%s</style></head>
 <body>
-<header><h1>تقرير الديد ستوك</h1><div class="sub">%s</div></header>
+<header><h1>تقرير الديد ستوك</h1>%s<div class="sub">%s</div></header>
 <nav class="tabs" id="tabs" role="tablist">%s</nav>
 <div class="wrap">%s%s
 <div class="footer">البرنامج بيشتغل على جهازك — مفيش أي بيانات بتطلع على الإنترنت</div>
 </div>
-<script>%s</script>
-</body></html>""" % (esc(title), CSS, header_sub, "".join(nav), banner, "".join(body), TAB_SCRIPT)
+<script>%s</script><script>%s</script>
+</body></html>""" % ("ltr" if LANG == "en" else "rtl", "en" if LANG == "en" else "ar",
+                     esc(title), CSS, lang_link, header_sub, "".join(nav), banner, "".join(body), TAB_SCRIPT, DRILL_SCRIPT)
+    return tr(html)
 
 
 # --------------------------------------------------------------------- ملخص الشركات
@@ -473,6 +566,67 @@ def delta_chip(v):
     cls = "down" if v < 0 else ("up" if v > 0 else "muted")
     sign = "\u2212" if v < 0 else "+"
     return '<span class="%s">%s%s</span>' % (cls, sign, money(abs(v)))
+
+
+def tcode(label):
+    """كود النوع في لينك المصدر — عشان اللغة متأثرش على المفتاح."""
+    for code, lab in TYPE_RULES:
+        if lab == label:
+            return code
+    return "OT" if label == "غير محدد" else ""
+
+
+def tlabel(code):
+    for c, lab in TYPE_RULES:
+        if c == code:
+            return lab
+    return "غير محدد" if code == "OT" else ""
+
+
+def drill_html(key):
+    """بيفتح مصدر رقم: الأصناف اللي وراه ومن أنهي تقرير."""
+    co, _, code = (key or "").partition("|")
+    ty = tlabel(code) if code else ""
+    con = connect()
+    cur = con.cursor()
+    row = cur.execute("SELECT period, report_date FROM periods ORDER BY report_date DESC LIMIT 1").fetchone()
+    if not row:
+        return '<div class="muted">مفيش تقرير محفوظ.</div>'
+    period, rdate = row["period"], row["report_date"]
+    days = no_move_days()
+    sql = ("SELECT company, whs, item, category, on_hand, price, value, l_iss FROM items "
+           "WHERE period=? AND on_hand>0 AND value>0 "
+           "AND (l_iss IS NULL OR l_iss='' OR julianday(l_iss) < julianday(?)-?)")
+    args = [period, rdate, days]
+    if co and co != "all":
+        sql += " AND company=?"
+        args.append(co)
+    rows = [dict(r) for r in cur.execute(sql, args)]
+    if ty:
+        rows = [r for r in rows if whs_type(r["whs"]) == ty]
+    rows.sort(key=lambda r: -(num(r["value"]) or 0))
+    total = sum(num(r["value"]) or 0 for r in rows)
+    head = ('<h3>مصدر الرقم</h3>'
+            '<div class="src">الشركة: <b>%s</b>%s</div>'
+            '<div class="src">من التقرير <b>%s</b> — تاريخ التقرير %s • %s صنف • الإجمالي <b>%s</b> جنيه</div>'
+            '<div class="muted">الأساس: أصناف عليها مخزون وقيمتها أكبر من صفر، ومفيش لها صرف في آخر %d شهر. '
+            'القيمة = الكمية × السعر في التقرير.</div>'
+            % (esc("الشركتين" if (not co or co == "all") else co),
+               (" • النوع: <b>%s</b>" % esc(ty)) if ty else "",
+               esc(period), esc(dmy(rdate)), "{:,}".format(len(rows)), money(total), days // 30))
+    if not rows:
+        return head + '<div class="muted">مفيش أصناف مطابقة.</div>'
+    out = [head, '<table class="drill"><tr><th>مخزن</th><th>الصنف</th><th>التصنيف</th>'
+                 '<th>كمية</th><th>سعر</th><th>قيمة</th><th>آخر صرف</th></tr>']
+    for r in rows[:400]:
+        out.append('<tr><td>%s</td><td>%s</td><td class="muted">%s</td><td>%s</td><td>%s</td>'
+                   '<td><b>%s</b></td><td class="muted">%s</td></tr>'
+                   % (esc(r["whs"]), esc(r["item"]), esc(r["category"] or ""), qty(r["on_hand"]),
+                      money(r["price"]), money(r["value"]), esc(dmy(r["l_iss"]) or "—")))
+    out.append('</table>')
+    if len(rows) > 400:
+        out.append('<div class="muted">بيعرض أول 400 صنف من %s.</div>' % "{:,}".format(len(rows)))
+    return "".join(out)
 
 
 def summary_section(cur, co, view, frm, to):
@@ -577,10 +731,10 @@ def summary_section(cur, co, view, frm, to):
             v1, v2 = v_of(frm, [c], t), v_of(to, [c], t)
             sub_from += v1
             sub_to += v2
-            a.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
-                     % (esc(t), money(v1), money(v2), delta_chip(v2 - v1)))
-        a.append('<tr class="tot"><td>الإجمالي</td><td>%s</td><td>%s</td><td>%s</td></tr></table></div>'
-                 % (money(sub_from), money(sub_to), delta_chip(sub_to - sub_from)))
+            a.append('<tr data-drill="%s|%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+                     % (esc(c), esc(tcode(t)), esc(t), money(v1), money(v2), delta_chip(v2 - v1)))
+        a.append('<tr class="tot" data-drill="%s|"><td>الإجمالي</td><td>%s</td><td>%s</td><td>%s</td></tr></table></div>'
+                 % (esc(c), money(sub_from), money(sub_to), delta_chip(sub_to - sub_from)))
     a.append('</div>')
     a.append('<div class="card"><h2>الترند الربع سنوي — %s</h2>%s</div>'
              % (esc("الشركتين" if co == "all" else co), stacked_bars(qcols, qseries)))
@@ -598,12 +752,12 @@ def summary_section(cur, co, view, frm, to):
             c_from += v1
             c_to += v2
             pct = ("%+.1f%%" % (100.0 * (v2 - v1) / v1)) if v1 else "—"
-            b.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class="muted">%s</td></tr>'
-                     % (esc(c), esc(t), money(v1), money(v2), delta_chip(v2 - v1), pct))
-        b.append('<tr class="tot"><td>%s</td><td>الإجمالي</td><td>%s</td><td>%s</td><td>%s</td><td></td></tr>'
-                 % (esc(c), money(c_from), money(c_to), delta_chip(c_to - c_from)))
+            b.append('<tr data-drill="%s|%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class="muted">%s</td></tr>'
+                     % (esc(c), esc(tcode(t)), esc(c), esc(t), money(v1), money(v2), delta_chip(v2 - v1), pct))
+        b.append('<tr class="tot" data-drill="%s|"><td>%s</td><td>الإجمالي</td><td>%s</td><td>%s</td><td>%s</td><td></td></tr>'
+                 % (esc(c), esc(c), money(c_from), money(c_to), delta_chip(c_to - c_from)))
     if len(scope) > 1:
-        b.append('<tr class="tot"><td colspan="2">الشركتين</td><td>%s</td><td>%s</td><td>%s</td><td></td></tr>'
+        b.append('<tr class="tot" data-drill="all|"><td colspan="2">الشركتين</td><td>%s</td><td>%s</td><td>%s</td><td></td></tr>'
                  % (money(grand_from), money(grand_to), delta_chip(grand_to - grand_from)))
     b.append('</table></div>')
 
@@ -624,9 +778,9 @@ def summary_section(cur, co, view, frm, to):
     c_html.append('<div class="card"><h2>%s مقابل %s</h2><div class="kpi">' % (esc(dmy(dates.get(to, ""))), esc(dmy(dates.get(frm, "")))))
     for c in scope:
         v1, v2 = total_of(frm, [c]), total_of(to, [c])
-        c_html.append('<div class="box"><div class="lbl">%s</div><div class="val">%s</div>'
+        c_html.append('<div class="box" data-drill="%s|"><div class="lbl">%s</div><div class="val">%s</div>'
                       '<div class="note">كان %s في %s &nbsp;•&nbsp; %s</div></div>'
-                      % (esc(c), money(v2), money(v1), esc(dmy(dates.get(frm, ""))), delta_chip(v2 - v1)))
+                      % (esc(c), esc(c), money(v2), money(v1), esc(dmy(dates.get(frm, ""))), delta_chip(v2 - v1)))
     if len(scope) > 1:
         c_html.append('<div class="box"><div class="lbl">الشركتين</div><div class="val">%s</div>'
                       '<div class="note">كان %s &nbsp;•&nbsp; %s</div></div>'
@@ -638,9 +792,9 @@ def summary_section(cur, co, view, frm, to):
     d = [head, '<div class="duo">']
     for c in scope:
         v1, v2 = total_of(frm, [c]), total_of(to, [c])
-        d.append('<div class="card"><div class="mc-head"><div><div class="mc-name">%s</div>'
+        d.append('<div class="card" data-drill="%s|"><div class="mc-head"><div><div class="mc-name">%s</div>'
                  '<div class="mc-big">%s</div></div><div class="mc-delta">%s<div class="muted">عن %s</div></div></div>'
-                 % (esc(c), money(v2), delta_chip(v2 - v1), esc(dmy(dates.get(frm, "")))))
+                 % (esc(c), esc(c), money(v2), delta_chip(v2 - v1), esc(dmy(dates.get(frm, "")))))
         d.append('<div class="mc-chart">%s</div>' % stacked_bars(
             qcols, [(t, [v_of(quarters[k][1], [c], t) for k in qkeys]) for t in types], height=120))
         d.append('<table class="mc-list">')
@@ -819,9 +973,13 @@ def dashboard(msg="", err="", active="overview", co="all", view="b", frm="", to=
 </form></div>""" % esc(period)]
     sections["refresh"] = "".join(out)
 
+    lq = {"lang": "en" if LANG == "ar" else "ar", "co": co, "view": view, "frm": frm, "to": to}
+    lang_link = '<a class="lang" href="/?%s#%s">%s</a>' % (
+        urllib.parse.urlencode({k: v for k, v in lq.items() if v}), esc(active),
+        "English" if LANG == "ar" else "العربية")
     return page("الديد ستوك", sections, labels=labels,
                 header_sub="الفترة %s &nbsp;•&nbsp; تاريخ التقرير %s" % (esc(period), esc(rdate)),
-                active=active, banner=banner)
+                active=active, banner=banner, lang_link=lang_link)
 
 
 # --------------------------------------------------------------------- التحديث
@@ -921,6 +1079,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.startswith("/health"):
                 return self._send("ok", ctype="text/plain; charset=utf-8")
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if q.get("lang", [""])[0] in ("ar", "en"):
+                save_lang(q.get("lang", [""])[0])
+            if q.get("drill"):
+                return self._send(tr(drill_html(q.get("drill", [""])[0])), ctype="text/html; charset=utf-8")
             return self._send(dashboard(msg=q.get("msg", [""])[0], err=q.get("err", [""])[0],
                                         co=q.get("co", ["all"])[0], view=q.get("view", ["b"])[0],
                                         frm=q.get("frm", [""])[0], to=q.get("to", [""])[0]))
@@ -1000,7 +1162,7 @@ def open_window(url):
     except Exception:
         return False
     try:
-        webview.create_window("تقرير الديد ستوك", url, width=1280, height=860, min_size=(900, 600))
+        webview.create_window("Dead Stock Report" if LANG == "en" else "تقرير الديد ستوك", url, width=1280, height=860, min_size=(900, 600))
         webview.start()
         return True
     except Exception:
