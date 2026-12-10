@@ -14,12 +14,15 @@ if not defined PY goto no_python
 %PY% -m pip --version >nul 2>nul
 if errorlevel 1 goto no_pip
 
-echo Installing PyInstaller and openpyxl, needs internet once ...
-%PY% -m pip install --upgrade --quiet pyinstaller openpyxl
+echo Installing PyInstaller, openpyxl and pywebview, needs internet once ...
+%PY% -m pip install --upgrade --quiet pyinstaller openpyxl pywebview
 if errorlevel 1 goto pip_failed
 
+%PY% -c "import webview" >nul 2>nul
+if errorlevel 1 echo Note: pywebview is not usable on this PC, the app will open in the browser instead.
+
 echo Building DeadStock.exe ...
-%PY% -m PyInstaller --noconfirm --clean --onefile --windowed --icon "DeadStock.ico" --name DeadStock --add-data "deadstock.py;." --distpath "build_out" app.py
+%PY% -m PyInstaller --noconfirm --clean --onefile --windowed --icon "DeadStock.ico" --name DeadStock --add-data "deadstock.py;." --hidden-import webview --collect-all webview --distpath "build_out" app.py
 if not exist "build_out\DeadStock.exe" goto build_failed
 
 if not exist "dist" mkdir "dist"
@@ -36,7 +39,7 @@ if errorlevel 1 goto shortcut_failed
 
 echo.
 echo DONE. Look on your Desktop for the icon "Dead Stock".
-echo Double-click it and the report opens in your browser.
+echo Double-click it and the report opens in its own window.
 echo The program itself is dist\DeadStock.exe and DeadStock.bat still works too.
 echo.
 pause

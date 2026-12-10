@@ -516,6 +516,31 @@ def running_instance_url():
     return None
 
 
+def notify(text):
+    """رسالة تبان للمستخدم حتى في النسخة اللي من غير كونسول."""
+    print(text, flush=True)
+    try:
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, "Dead Stock", 0x00000040)
+    except Exception:
+        pass
+
+
+def open_window(url):
+    """نافذة برنامج حقيقية (Edge WebView2). بترجع False لو مش متاحة."""
+    try:
+        import webview
+    except Exception:
+        return False
+    try:
+        webview.create_window("تقرير الديد ستوك", url, width=1280, height=860, min_size=(900, 600))
+        webview.start()
+        return True
+    except Exception:
+        return False
+
+
 def main():
     no_browser = "--no-browser" in sys.argv
     if not os.path.exists(DB_PATH):
@@ -524,13 +549,12 @@ def main():
             rebuild_db(src)
     url = running_instance_url()
     if url:
-        # النسخة دي شغالة خلاص: افتح التاب بتاعها واقفل بهدوء
+        # النسخة دي شغالة خلاص: افتح نافذة على نفس السيرفر واقفل بهدوء
         print("تطبيق الديد ستوك شغال خلاص على %s" % url, flush=True)
         if not no_browser:
-            try:
-                webbrowser.open(url)
-            except Exception:
-                pass
+            if not open_window(url):
+                notify("The app window could not open on this PC (WebView2 runtime missing). "
+                       "Open http://127.0.0.1:%d/ in a browser instead." % int(url.rsplit(":", 1)[1].strip("/")))
         return
 
     # مش بنحجز بورت ثابت: بنسيب النظام يدينا بورت فاضي عشان منصطدمش ببرنامج تاني.
@@ -552,11 +576,30 @@ def main():
     except Exception:
         pass
     print("تطبيق الديد ستوك شغال على %s" % url, flush=True)
-    print("سيب الشاشة دي مفتوحة. اقفلها عشان توقف البرنامج.", flush=True)
-    if not no_browser:
-        threading.Thread(target=lambda: (time.sleep(0.8), webbrowser.open(url)), daemon=True).start()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    if no_browser:
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+        return
+
+    # الطريق الطبيعي: نافذة برنامج. مفيش متصفح هنا خالص.
+    if open_window(url):
+        return
+
+    # لو WebView2 أو pywebview مش موجودين: متصفح مرة واحدة مع سبب واضح.
+    notify("The app window needs the Microsoft Edge WebView2 runtime, and it is missing on this PC. "
+           "The report will open in your browser instead. Install WebView2 from Microsoft and run the app again to get a window.")
     try:
-        srv.serve_forever()
+        webbrowser.open(url)
+    except Exception:
+        pass
+    try:
+        while True:
+            time.sleep(1)
     except KeyboardInterrupt:
         pass
 

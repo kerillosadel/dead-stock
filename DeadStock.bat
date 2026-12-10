@@ -20,5 +20,10 @@ if errorlevel 1 (
   echo Installing openpyxl, needs internet once ...
   %PY% -m pip install --quiet openpyxl
 )
+%PY% -c "import webview" >nul 2>nul
+if errorlevel 1 (
+  echo Installing pywebview, needs internet once ...
+  %PY% -m pip install --quiet pywebview
+)
 %PY% app.py
 if errorlevel 1 pause
