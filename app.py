@@ -13,6 +13,7 @@
 
 import html
 import io
+import json
 import os
 import re
 import sqlite3
@@ -184,9 +185,11 @@ def rebuild_db(report_path):
     """يبني/يحدّث قاعدة البيانات من تقرير. الشركات اللي في التقرير بس بتتبدّل."""
     periods, items, cats, whs, issues, companies = read_report(report_path)
     con = connect()
+    periods_in_file = sorted({p[0] for p in periods})
     with con:
         for comp in companies:
-            con.execute("DELETE FROM items WHERE company=?", (comp,))
+            for per in periods_in_file:
+                con.execute("DELETE FROM items WHERE company=? AND period=?", (comp, per))
             con.execute("DELETE FROM cat_stats WHERE company=?", (comp,))
             con.execute("DELETE FROM wh_stats WHERE company=?", (comp,))
             con.execute("DELETE FROM issues WHERE company=?", (comp,))
@@ -267,11 +270,42 @@ a.btn{display:inline-block;text-decoration:none;color:var(--navy);font-size:13px
 .ok{background:#E7F4EC;color:#1E7B4D;border-radius:10px;padding:10px;font-size:13px;margin-bottom:10px}
 .err{background:#FCE9E7;color:#B3261E;border-radius:10px;padding:10px;font-size:13px;margin-bottom:10px}
 .footer{text-align:center;color:var(--grey);font-size:12px;margin-top:18px}
+.scope{margin-top:12px}
+.scopebar{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.scopebar .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.scopebar .lbl{font-size:12px;color:var(--grey)}
+.chip{display:inline-block;text-decoration:none;color:#41506B;background:#F2F5FA;border:1px solid #E3E9F2;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.dates{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:13px}
+.dates select{font-family:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid #C6D2E6;background:#F7F9FD}
+button.small{width:auto;margin:0;padding:7px 14px;font-size:13px}
+.basis{margin-top:8px}
+.note{background:#FFF7E6;color:#8A5A00;border-radius:10px;padding:10px;font-size:13px;margin:12px 0}
+.duo{display:flex;gap:12px;flex-wrap:wrap}
+.duo>.card{flex:1 1 340px;min-width:300px}
+.chart{display:flex;align-items:flex-end;gap:14px;padding:6px 4px 0}
+.chart .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.chart .stack{flex:1;display:flex;flex-direction:column;justify-content:flex-end;background:#F2F5FA;border-radius:8px 8px 0 0;overflow:hidden;min-height:6px}
+.chart .seg{width:100%}
+.chart .ct{font-size:12px;color:#41506B;text-align:center;margin-top:6px;font-weight:600}
+.chart .cs{font-size:11px;color:var(--grey);text-align:center}
+.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:#41506B}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:5px}
+.mc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.mc-name{font-size:13px;color:var(--grey)}
+.mc-big{font-size:24px;font-weight:700;color:var(--navy)}
+.mc-delta{text-align:left;font-size:15px;font-weight:700}
+.mc-chart{margin:8px 0 4px}
+.mc-list td{padding:5px 4px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px}
+.tot-strip{display:flex;gap:14px;align-items:baseline;font-size:15px}
+.tot-strip b{font-size:20px;color:var(--navy)}
 """
 
 # التبويبات: المفتاح اللي بيتبني منه الشاشة، والاسم اللي على الزرار
 TABS = [
     ("overview", "نظرة عامة"),
+    ("summary", "ملخص الشركات"),
     ("cats", "حسب التصنيف"),
     ("whs", "حسب المخزن"),
     ("items", "أعلى الأصناف"),
@@ -355,9 +389,282 @@ def page(title, sections, labels=None, header_sub="", active="overview", banner=
 </body></html>""" % (esc(title), CSS, header_sub, "".join(nav), banner, "".join(body), TAB_SCRIPT)
 
 
+# --------------------------------------------------------------------- ملخص الشركات
+
+# أنواع المخزون بتتحدد من كود المخزن في M3: FG منتج تام، RM خام، SF نصف مصنع، PR تحت التشغيل
+TYPE_RULES = [("FG", "منتج تام"), ("RM", "خام"), ("SF", "نصف مصنع"), ("PR", "تحت التشغيل")]
+TYPE_ORDER = ["منتج تام", "خام", "نصف مصنع", "تحت التشغيل", "غير محدد"]
+TYPE_COLORS = {"منتج تام": "#2F5597", "خام": "#B7791F", "نصف مصنع": "#2E7D5B",
+               "تحت التشغيل": "#7B5EA7", "غير محدد": "#9AA5B8"}
+
+VIEWS = [("a", "زي الشيت"), ("b", "جدول"), ("c", "رسم"), ("d", "بطاقات")]
+
+
+def whs_type(whs):
+    w = (whs or "").upper()
+    for suffix, label in TYPE_RULES:
+        if w.endswith(suffix):
+            return label
+    return "غير محدد"
+
+
+def no_move_days():
+    try:
+        with open(os.path.join(DATA, "config.json"), encoding="utf-8") as f:
+            return int(json.load(f).get("no_issue_days", 365))
+    except Exception:
+        return 365
+
+
+def period_type_totals(cur, period, rdate, days):
+    """{(company, type): (n_items, value)} للأصناف اللي مفيش لها صرف في آخر days يوم."""
+    sql = ("SELECT company, whs, COUNT(*) AS n, SUM(value) AS v FROM items "
+           "WHERE period=? AND on_hand>0 "
+           "AND (l_iss IS NULL OR l_iss='' OR julianday(l_iss) < julianday(?)-?) "
+           "GROUP BY company, whs")
+    out = {}
+    for r in cur.execute(sql, (period, rdate, days)):
+        key = (r["company"], whs_type(r["whs"]))
+        n0, v0 = out.get(key, (0, 0.0))
+        out[key] = (n0 + r["n"], v0 + num(r["v"]))
+    return out
+
+
+def dmy(d):
+    """2026-06-30 -> 30/06/2026"""
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", d or "")
+    return "%s/%s/%s" % (m.group(3), m.group(2), m.group(1)) if m else (d or "")
+
+
+def quarter_of(d):
+    m = re.match(r"^(\d{4})-(\d{2})", d or "")
+    if not m:
+        return None
+    y, mo = int(m.group(1)), int(m.group(2))
+    return ("Q%d %d" % ((mo - 1) // 3 + 1, y), y * 4 + (mo - 1) // 3)
+
+
+def stacked_bars(cols, series, height=210):
+    """cols: [(label, sub)]  |  series: [(type, [v0, v1, ...])]"""
+    if not cols:
+        return '<div class="muted">مفيش بيانات كفاية للرسم.</div>'
+    totals = [sum(vals[i] for _, vals in series) for i in range(len(cols))]
+    mx = max(totals) or 1
+    # with a single column a full-height bar reads as a solid block, so cap it
+    fill = 0.55 if len(cols) < 2 else 1.0
+    out = ['<div class="chart" style="height:%dpx">' % height]
+    for i, (label, sub) in enumerate(cols):
+        out.append('<div class="col"><div class="stack">')
+        for name, vals in series:
+            v = vals[i] if i < len(vals) else 0
+            if v <= 0:
+                continue
+            out.append('<div class="seg" style="height:%.3f%%;background:%s" title="%s: %s"></div>'
+                       % (100.0 * fill * v / mx, TYPE_COLORS.get(name, "#9AA5B8"), esc(name), money(v)))
+        out.append('</div><div class="ct">%s</div><div class="cs">%s</div></div>' % (esc(label), esc(sub)))
+    out.append('</div><div class="legend">')
+    for name, _ in series:
+        out.append('<span><i style="background:%s"></i>%s</span>' % (TYPE_COLORS.get(name, "#9AA5B8"), esc(name)))
+    out.append('</div>')
+    return "".join(out)
+
+
+def delta_chip(v):
+    cls = "down" if v < 0 else ("up" if v > 0 else "muted")
+    sign = "\u2212" if v < 0 else "+"
+    return '<span class="%s">%s%s</span>' % (cls, sign, money(abs(v)))
+
+
+def summary_section(cur, co, view, frm, to):
+    days = no_move_days()
+    prows = [dict(r) for r in cur.execute("SELECT period, report_date FROM periods")]
+    prows.sort(key=lambda r: (r["report_date"] or "", r["period"]))
+    if not prows:
+        return ('<div class="card"><h2>ملخص الشركات</h2><div class="muted">مفيش لقطات محفوظة لسه.</div></div>', {})
+
+    periods = [p["period"] for p in prows]
+    dates = {p["period"]: (p["report_date"] or "") for p in prows}
+    if frm not in periods:
+        frm = periods[-2] if len(periods) > 1 else periods[-1]
+    if to not in periods:
+        to = periods[-1]
+
+    comps_all = [r[0] for r in cur.execute("SELECT DISTINCT company FROM items ORDER BY company")]
+    scope = comps_all if co == "all" else [c for c in comps_all if c == co]
+    if not scope:
+        scope = comps_all
+
+    cache = {}
+
+    def tot(period):
+        if period not in cache:
+            cache[period] = period_type_totals(cur, period, dates.get(period, ""), days)
+        return cache[period]
+
+    def v_of(period, comps, t):
+        d = tot(period)
+        return sum(d.get((c, t), (0, 0.0))[1] for c in comps)
+
+    def total_of(period, comps):
+        d = tot(period)
+        return sum(v for (c, _t), (_n, v) in d.items() if c in comps)
+
+    types = [t for t in TYPE_ORDER
+             if v_of(frm, scope, t) or v_of(to, scope, t)] or ["منتج تام"]
+
+    # ------------------------------ شريط التحكم
+    def url(**kw):
+        q = {"co": co, "view": view, "frm": frm, "to": to}
+        q.update(kw)
+        return "/?" + urllib.parse.urlencode({k: v for k, v in q.items() if v}) + "#summary"
+
+    bar = ['<div class="card scope"><div class="scopebar">']
+    bar.append('<div class="grp"><span class="lbl">الشركة</span>')
+    for key, label in [("all", "الشركتين مع بعض")] + [(c, c) for c in comps_all]:
+        bar.append('<a class="chip%s" href="%s">%s</a>' % (" on" if (co == key or (co not in comps_all + ["all"] and key == "all")) else "", url(co=key), esc(label)))
+    bar.append('</div><div class="grp"><span class="lbl">الشكل</span>')
+    for key, label in VIEWS:
+        bar.append('<a class="chip%s" href="%s">%s</a>' % (" on" if view == key else "", url(view=key), esc(label)))
+    bar.append('</div></div>')
+    bar.append('<form class="dates" method="get" action="/#summary">'
+               '<input type="hidden" name="co" value="%s"><input type="hidden" name="view" value="%s">'
+               '<label>من <select name="frm">%s</select></label>'
+               '<label>إلى <select name="to">%s</select></label>'
+               '<button type="submit" class="ghost small">اعرض</button></form>'
+               % (esc(co), esc(view),
+                  "".join('<option value="%s"%s>%s</option>' % (p, " selected" if p == frm else "", esc(dmy(dates[p]) or p)) for p in periods),
+                  "".join('<option value="%s"%s>%s</option>' % (p, " selected" if p == to else "", esc(dmy(dates[p]) or p)) for p in periods)))
+    bar.append('<div class="muted basis">الأساس: أصناف عليها مخزون ومفيش لها صرف في آخر %d شهر (Life time Issued)، '
+               'والنوع بيتحدد من كود المخزن: FG منتج تام، RM خام، SF نصف مصنع، PR تحت التشغيل.</div>' % (days // 30))
+    bar.append('</div>')
+    head = "".join(bar)
+
+    if len(periods) < 2:
+        head += ('<div class="note">عندك لقطة واحدة محفوظة (%s) — المقارنة بين تاريخين والترند الربع سنوي '
+                 'محتاجين لقطات أقدم. ارفع التقرير القديم من تبويب «تحديث التقرير» في خانة «لقطات قديمة»، '
+                 'أو ابعت الملف وأنا أستورده.</div>' % esc(dmy(dates.get(to, ""))))
+
+    # ------------------------------ أرقام مشتركة
+    rows = []
+    for c in scope:
+        for t in types:
+            rows.append((c, t, v_of(frm, [c], t), v_of(to, [c], t)))
+    grand_from = total_of(frm, scope)
+    grand_to = total_of(to, scope)
+
+    # ------------------------------ الترند الربع سنوي
+    quarters = {}
+    for p in prows:
+        q = quarter_of(p["report_date"] or "")
+        if q:
+            quarters[q[1]] = (q[0], p["period"], p["report_date"])
+    qkeys = sorted(quarters)[-6:]
+    qcols = [(quarters[k][0], dmy(quarters[k][2])) for k in qkeys]
+    qseries = []
+    for t in types:
+        qseries.append((t, [v_of(quarters[k][1], scope, t) for k in qkeys]))
+
+    sections = {}
+
+    # ------------------------------ (أ) زي الشيت
+    a = [head, '<div class="duo">']
+    for c in scope:
+        a.append('<div class="card"><h2>%s dead stock</h2><table>'
+                 '<tr><th>المخزن</th><th>%s</th><th>%s</th><th>الفرق</th></tr>'
+                 % (esc(c), esc(dmy(dates.get(frm, ""))), esc(dmy(dates.get(to, "")))))
+        sub_from = sub_to = 0.0
+        for t in types:
+            v1, v2 = v_of(frm, [c], t), v_of(to, [c], t)
+            sub_from += v1
+            sub_to += v2
+            a.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+                     % (esc(t), money(v1), money(v2), delta_chip(v2 - v1)))
+        a.append('<tr class="tot"><td>الإجمالي</td><td>%s</td><td>%s</td><td>%s</td></tr></table></div>'
+                 % (money(sub_from), money(sub_to), delta_chip(sub_to - sub_from)))
+    a.append('</div>')
+    a.append('<div class="card"><h2>الترند الربع سنوي — %s</h2>%s</div>'
+             % (esc("الشركتين" if co == "all" else co), stacked_bars(qcols, qseries)))
+    sections["a"] = "".join(a)
+
+    # ------------------------------ (ب) جدول
+    b = [head, '<div class="card"><h2>مقارنة %s مع %s</h2><table>'
+         '<tr><th>الشركة</th><th>النوع</th><th>%s</th><th>%s</th><th>الفرق</th><th>&#37;</th></tr>'
+         % (esc(dmy(dates.get(to, ""))), esc(dmy(dates.get(frm, ""))),
+            esc(dmy(dates.get(frm, ""))), esc(dmy(dates.get(to, ""))))]
+    for c in scope:
+        c_from = c_to = 0.0
+        for t in types:
+            v1, v2 = v_of(frm, [c], t), v_of(to, [c], t)
+            c_from += v1
+            c_to += v2
+            pct = ("%+.1f%%" % (100.0 * (v2 - v1) / v1)) if v1 else "—"
+            b.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class="muted">%s</td></tr>'
+                     % (esc(c), esc(t), money(v1), money(v2), delta_chip(v2 - v1), pct))
+        b.append('<tr class="tot"><td>%s</td><td>الإجمالي</td><td>%s</td><td>%s</td><td>%s</td><td></td></tr>'
+                 % (esc(c), money(c_from), money(c_to), delta_chip(c_to - c_from)))
+    if len(scope) > 1:
+        b.append('<tr class="tot"><td colspan="2">الشركتين</td><td>%s</td><td>%s</td><td>%s</td><td></td></tr>'
+                 % (money(grand_from), money(grand_to), delta_chip(grand_to - grand_from)))
+    b.append('</table></div>')
+
+    b.append('<div class="card"><h2>نصيب كل نوع من %s</h2><table>' % esc(dmy(dates.get(to, ""))))
+    for t in types:
+        v = v_of(to, scope, t)
+        share = (100.0 * v / grand_to) if grand_to else 0
+        b.append('<tr><td>%s<div class="bar"><i style="width:%.1f%%;background:%s"></i></div></td>'
+                 '<td>%s</td><td>%s</td></tr>'
+                 % (esc(t), share, TYPE_COLORS.get(t, "#9AA5B8"), money(v), "%.1f%%" % share))
+    b.append('</table></div>')
+    sections["b"] = "".join(b)
+
+    # ------------------------------ (ج) رسم
+    c_html = [head]
+    c_html.append('<div class="card"><h2>الترند الربع سنوي — %s</h2>%s</div>'
+                  % (esc("الشركتين" if co == "all" else co), stacked_bars(qcols, qseries, height=260)))
+    c_html.append('<div class="card"><h2>%s مقابل %s</h2><div class="kpi">' % (esc(dmy(dates.get(to, ""))), esc(dmy(dates.get(frm, "")))))
+    for c in scope:
+        v1, v2 = total_of(frm, [c]), total_of(to, [c])
+        c_html.append('<div class="box"><div class="lbl">%s</div><div class="val">%s</div>'
+                      '<div class="note">كان %s في %s &nbsp;•&nbsp; %s</div></div>'
+                      % (esc(c), money(v2), money(v1), esc(dmy(dates.get(frm, ""))), delta_chip(v2 - v1)))
+    if len(scope) > 1:
+        c_html.append('<div class="box"><div class="lbl">الشركتين</div><div class="val">%s</div>'
+                      '<div class="note">كان %s &nbsp;•&nbsp; %s</div></div>'
+                      % (money(grand_to), money(grand_from), delta_chip(grand_to - grand_from)))
+    c_html.append('</div></div>')
+    sections["c"] = "".join(c_html)
+
+    # ------------------------------ (د) بطاقات
+    d = [head, '<div class="duo">']
+    for c in scope:
+        v1, v2 = total_of(frm, [c]), total_of(to, [c])
+        d.append('<div class="card"><div class="mc-head"><div><div class="mc-name">%s</div>'
+                 '<div class="mc-big">%s</div></div><div class="mc-delta">%s<div class="muted">عن %s</div></div></div>'
+                 % (esc(c), money(v2), delta_chip(v2 - v1), esc(dmy(dates.get(frm, "")))))
+        d.append('<div class="mc-chart">%s</div>' % stacked_bars(
+            qcols, [(t, [v_of(quarters[k][1], [c], t) for k in qkeys]) for t in types], height=120))
+        d.append('<table class="mc-list">')
+        for t in types:
+            t1, t2 = v_of(frm, [c], t), v_of(to, [c], t)
+            share = (100.0 * t2 / v2) if v2 else 0
+            d.append('<tr><td><i class="dot" style="background:%s"></i>%s</td><td>%s</td>'
+                     '<td class="muted">%s</td><td>%s</td></tr>'
+                     % (TYPE_COLORS.get(t, "#9AA5B8"), esc(t), money(t2), "%.0f%%" % share, delta_chip(t2 - t1)))
+        d.append('</table></div>')
+    d.append('</div>')
+    if len(scope) > 1:
+        d.append('<div class="card tot-strip"><span>الشركتين مع بعض</span><b>%s</b>'
+                 '<span class="muted">عن %s</span>%s</div>'
+                 % (money(grand_to), esc(dmy(dates.get(frm, ""))), delta_chip(grand_to - grand_from)))
+    sections["d"] = "".join(d)
+
+    body = sections.get(view) or sections["b"]
+    labels = {"summary": ("ملخص الشركات", "{:,}".format(len(periods)))}
+    return body, labels
+
 # --------------------------------------------------------------------- الشاشات
 
-def dashboard(msg="", err="", active="overview"):
+def dashboard(msg="", err="", active="overview", co="all", view="b", frm="", to=""):
     con = connect()
     cur = con.cursor()
     periods = [dict(r) for r in cur.execute("SELECT * FROM periods ORDER BY period DESC")]
@@ -387,6 +694,10 @@ def dashboard(msg="", err="", active="overview"):
         "SELECT company, kind, whs, item, details FROM issues ORDER BY kind, company, whs, item")]
     n_issues = len(issues)
     hist = [dict(r) for r in cur.execute("SELECT period, report_date FROM periods ORDER BY period DESC LIMIT 6")]
+    try:
+        summary_html, summary_labels = summary_section(cur, co, view, frm, to)
+    except Exception:
+        summary_html, summary_labels = ('<div class="err">%s</div>' % esc(traceback.format_exc()), {})
     con.close()
 
     cls = "down" if change < 0 else "up"
@@ -397,6 +708,8 @@ def dashboard(msg="", err="", active="overview"):
         banner += '<div class="err">%s</div>' % esc(err)
     sections = {}
     labels = dict(TABS)
+    sections["summary"] = summary_html
+    labels.update(summary_labels or {})
 
     # ---------------- نظرة عامة
     out = ['<div class="kpi">']
@@ -497,6 +810,12 @@ def dashboard(msg="", err="", active="overview"):
 <label>تصدير S.A.I (اختياري لو مش هتحدّثها)</label>
 <input type="file" name="exp_sai" accept=".xlsx">
 <button type="submit">تحديث التقرير</button>
+</form>
+<form class="refresh" method="post" action="/refresh" enctype="multipart/form-data">
+<div class="muted">أو ضيف لقطات قديمة (تقرير قديم فيه شيتات زي S.W1-150626) عشان المقارنة بين تاريخين والترند الربع سنوي يشتغلوا.</div>
+<label>لقطات قديمة (اختياري)</label>
+<input type="file" name="old_report" accept=".xlsx">
+<button type="submit" class="ghost">إضافة اللقطات</button>
 </form></div>""" % esc(period)]
     sections["refresh"] = "".join(out)
 
@@ -563,6 +882,22 @@ def run_refresh(files, log):
         "{:,}".format(n_items), " و ".join(companies)), None
 
 
+def import_snapshots(path):
+    """يضيف لقطات قديمة (شيتات شركة-فترة) من غير ما يلمس اللقطة الحالية."""
+    periods, items, cats, whs, issues, companies = read_report(path)
+    if not periods:
+        return None, "مفيش لقطات في الملف ده — لازم شيتات باسم الشركة والفترة، زي S.W1-150626."
+    con = connect()
+    with con:
+        for p in periods:
+            con.execute("INSERT OR REPLACE INTO periods VALUES (?,?,?,?)", p)
+            con.execute("DELETE FROM items WHERE period=?", (p[0],))
+        con.executemany("INSERT INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?)", items)
+    con.close()
+    ds = sorted({p[0] for p in periods})
+    return "اتضافت %d لقطة: %s — %s صنف." % (len(ds), "، ".join(ds), "{:,}".format(len(items))), None
+
+
 # --------------------------------------------------------------------- السيرفر
 
 class Handler(BaseHTTPRequestHandler):
@@ -586,7 +921,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.startswith("/health"):
                 return self._send("ok", ctype="text/plain; charset=utf-8")
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            return self._send(dashboard(msg=q.get("msg", [""])[0], err=q.get("err", [""])[0]))
+            return self._send(dashboard(msg=q.get("msg", [""])[0], err=q.get("err", [""])[0],
+                                        co=q.get("co", ["all"])[0], view=q.get("view", ["b"])[0],
+                                        frm=q.get("frm", [""])[0], to=q.get("to", [""])[0]))
         except Exception:
             return self._send("<pre>%s</pre>" % esc(traceback.format_exc()), 500)
 
@@ -607,6 +944,17 @@ class Handler(BaseHTTPRequestHandler):
                     files[name] = (filename or "", part.get_payload(decode=True) or b"")
         except Exception:
             return self._send(dashboard(err="مش قادر أقرا الملفات المرفوعة.", active="refresh"))
+
+        if "old_report" in files and files["old_report"][1]:
+            fname, blob = files["old_report"]
+            safe = re.sub(r"[^A-Za-z0-9_.\-]+", "_", fname or "snapshots.xlsx")
+            path = os.path.join(DATA, "import_%s" % safe)
+            with open(path, "wb") as f:
+                f.write(blob)
+            ok, err = import_snapshots(path)
+            if ok:
+                return self._send(dashboard(msg=ok, active="summary"))
+            return self._send(dashboard(err=err, active="summary"))
 
         log = []
         ok, err = run_refresh(files, log)
