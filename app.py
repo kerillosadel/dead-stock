@@ -497,8 +497,16 @@ def main():
         src = CURRENT_REPORT if os.path.exists(CURRENT_REPORT) else None
         if src:
             rebuild_db(src)
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = "http://127.0.0.1:%d/" % PORT
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        # البرنامج شغال خلاص على نفس البورت: افتح التاب في المتصفح واقفل بهدوء
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+        return
     print("تطبيق الديد ستوك شغال على %s" % url)
     print("سيب الشاشة دي مفتوحة. اقفلها عشان توقف البرنامج.")
     if not no_browser:
