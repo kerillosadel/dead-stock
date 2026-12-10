@@ -13,6 +13,7 @@ Dead Stock report builder  |  تقرير الديد ستوك
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
@@ -84,34 +85,72 @@ def clean_text(x):
     return re.sub(r"\s+", " ", str(x)).strip()
 
 
-def to_date(v):
-    """يحوّل أي خلية تاريخ (datetime / نص / رقم سيريال) لتاريخ."""
-    if v is None or v == "":
+def _ymd(n):
+    """رقم بصيغة YYYYMMDD (زي ما M3 بيخزّن التواريخ) → تاريخ."""
+    y, rest = divmod(int(n), 10000)
+    m, d = divmod(rest, 100)
+    try:
+        return dt.date(y, m, d)
+    except ValueError:
         return None
-    if isinstance(v, dt.datetime):
-        return v.date()
-    if isinstance(v, dt.date):
-        return v
-    if isinstance(v, (int, float)):
-        if 20000 < v < 80000:  # Excel serial
-            return dt.date(1899, 12, 30) + dt.timedelta(days=int(v))
+
+
+def _date_from_number(v):
+    if not math.isfinite(v):
         return None
-    s = str(v).strip()
+    if v == int(v) and 19000101 <= v <= 21001231:   # YYYYMMDD
+        return _ymd(v)
+    if 20000 < v < 80000:                           # Excel serial
+        return dt.date(1899, 12, 30) + dt.timedelta(days=int(v))
+    return None
+
+
+_TEXT_DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y",
+                      "%d.%m.%Y", "%Y/%m/%d", "%d/%m/%y", "%d-%m-%y")
+
+
+def _date_from_text(s):
+    s = s.strip()
     if not s or s in ("0", "-", "None"):
         return None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y",
-                "%d.%m.%Y", "%Y/%m/%d"):
+    if re.fullmatch(r"\d+(\.\d+)?", s):             # رقم متكتوب كنص: 20261118 / 45992
+        return _date_from_number(float(s))
+    s = re.split(r"[ T]", s, maxsplit=1)[0]         # شيل الوقت (18/11/2026 00:00:00)
+    for fmt in _TEXT_DATE_FORMATS:
         try:
-            return dt.datetime.strptime(s[:19], fmt).date()
+            return dt.datetime.strptime(s, fmt).date()
         except ValueError:
             continue
-    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        try:
-            return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        except ValueError:
-            return None
     return None
+
+
+def to_date(v):
+    """يحوّل أي خلية تاريخ (datetime / نص / رقم سيريال / YYYYMMDD) لتاريخ.
+    الغامض (03/04/2026) بيتقري يوم/شهر. أي سنة بره 1980–2100 بتتعامل كـ فاضي."""
+    if v is None or v == "" or isinstance(v, bool):
+        return None
+    if isinstance(v, dt.datetime):
+        d = v.date()
+    elif isinstance(v, dt.date):
+        d = v
+    elif isinstance(v, (int, float)):
+        d = _date_from_number(float(v))
+    else:
+        d = _date_from_text(str(v))
+    if d is not None and not (1980 <= d.year <= 2100):
+        return None
+    return d
+
+
+def _empty_date_cell(raw):
+    """خلية التاريخ فاضية فعلاً (مش تاريخ مش مفهوم)؟"""
+    if raw is None:
+        return True
+    if isinstance(raw, (dt.date, dt.datetime)):   # تاريخ placeholder زي 1900-01-01
+        return True
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return raw == 0
+    return str(raw).strip() in ("", "0", "-", "None")
 
 
 def to_num(v):
@@ -161,7 +200,7 @@ def parse_sheet_date(name):
 
 # ---------------------------------------------------------------- قراءة تصدير M3
 EXPORT_COLS = {
-    "whs": ["WHS", "WH"],
+    "whs": ["WHS", "WHSE", "WH", "WAREHOUSE"],
     "item": ["ITEM NUMBER", "ITEM NO", "ITEM"],
     "name": ["NAME", "DESCRIPTION", "ITEM NAME"],
     "onhand": ["ON-HAND", "ON HAND", "ONHAND", "ON HAND QTY"],
@@ -174,28 +213,31 @@ EXPORT_COLS = {
 
 
 def find_header_row(ws, must_have=("ITEM NUMBER",), scan=12):
-    for r in range(1, min(scan, ws.max_row) + 1):
-        vals = [norm(c.value) for c in ws[r]]
+    # iter_rows مع max_row صريح: شغال حتى لو الملف من غير dimension tag (ws.max_row بيبقى None)
+    for r, row in enumerate(ws.iter_rows(min_row=1, max_row=scan, values_only=True), start=1):
+        vals = [norm(c) for c in row]
         if all(any(h in v for v in vals) for h in must_have):
             return r, vals
     return None, None
 
 
 def col_index(header_vals, names, last=False):
-    """يرجّع إندكس (0-based) لأول/آخر عمود اسمه من names."""
-    hits = []
-    for i, h in enumerate(header_vals):
+    """إندكس (0-based) للعمود. الأولوية للاسم الأول في names:
+    تطابق تام الأول، وبعدين اسم + مسافة (زي 'PRICE 60'). مفيش تطابق جزئي أعمى."""
+    for exact in (True, False):
         for n in names:
-            if h == n or h.startswith(n + " ") or h.startswith(n):
-                hits.append(i)
-                break
-    if not hits:
-        return None
-    return hits[-1] if last else hits[0]
+            if exact:
+                hits = [i for i, h in enumerate(header_vals) if h == n]
+            else:
+                hits = [i for i, h in enumerate(header_vals) if h.startswith(n + " ")]
+            if hits:
+                return hits[-1] if last else hits[0]
+    return None
 
 
 def read_inventory(path):
-    """يقرأ تصدير M3: الشيت اللي فيه Item number + On-hand (+ شيت الهيستوري اختياري)."""
+    """يقرأ تصدير M3: الشيت اللي فيه Item number + On-hand.
+    بيرجّع (rows, notes) — notes تنبيهات عن بيانات مشبوهة."""
     if str(path).lower().endswith(".xls"):
         sys.exit(
             "الملف ده .xls مش .xlsx — افتحه في Excel واعمله Save As → Excel Workbook (*.xlsx)\n"
@@ -239,12 +281,25 @@ def read_inventory(path):
             return None
         return row[i]
 
-    rows = []
+    limit = dt.date.today() + dt.timedelta(days=1)
+    rows, bad_dates, err_items, future = [], [], [], 0
     for row in ws.iter_rows(min_row=hr + 1, values_only=True):
         item = get(row, "item")
         if item is None or str(item).strip() == "":
             continue
-        oh = to_num(get(row, "onhand"))
+        raw_oh = get(row, "onhand")
+        oh = to_num(raw_oh)
+        err = is_error_value(raw_oh)
+        if err:
+            err_items.append(clean_text(item))
+        raw_rec, raw_iss = get(row, "lrec"), get(row, "liss")
+        d_rec, d_iss = to_date(raw_rec), to_date(raw_iss)
+        for raw, d in ((raw_rec, d_rec), (raw_iss, d_iss)):
+            if d is None:
+                if not _empty_date_cell(raw):
+                    bad_dates.append(clean_text(raw))
+            elif d > limit:
+                future += 1
         rows.append({
             "whs": clean_text(get(row, "whs")),
             "item": clean_text(item),
@@ -255,14 +310,27 @@ def read_inventory(path):
             "alloc": to_num(get(row, "alloc")),
             "sts": clean_text(get(row, "sts")),
             "onhand": oh if oh is not None else 0.0,
-            "lrec": to_date(get(row, "lrec")),
-            "liss": to_date(get(row, "liss")),
+            "err": err,
+            "lrec": d_rec,
+            "liss": d_iss,
             "price": to_num(get(row, "price")),
         })
     wb.close()
     if not rows:
         sys.exit("شيت المخزون فاضي — مفيش صفوف.")
-    return rows
+
+    notes = []
+    if bad_dates:
+        ex = ", ".join(sorted(set(bad_dates))[:3])
+        notes.append("%d خلية تاريخ مش مفهومة (أمثلة: %s) — اتعاملت كأنها فاضية. "
+                     "الأصناف دي ممكن تظهر مرشحين بالغلط." % (len(bad_dates), ex))
+    if future:
+        notes.append("%d تاريخ في المستقبل (بعد النهارده) في L rec / L iss — اتجاهلته في حساب "
+                     "تاريخ التقرير، راجع البيانات." % future)
+    if err_items:
+        ex = ", ".join(sorted(set(err_items))[:5])
+        notes.append("%d صف فيه خطأ (#N/A وأمثاله) في On-hand — أمثلة: %s" % (len(err_items), ex))
+    return rows, notes
 
 
 def aggregate(rows, warehouses=None):
@@ -277,9 +345,11 @@ def aggregate(rows, warehouses=None):
             a = agg[k] = {
                 "whs": r["whs"], "item": r["item"], "key": r["key"], "name": r["name"],
                 "loc": r["loc"], "lots": set(), "onhand": 0.0,
-                "lrec": None, "liss": None, "price": None,
+                "lrec": None, "liss": None, "price": None, "err": False,
             }
         a["onhand"] += r["onhand"] or 0.0
+        if r.get("err"):
+            a["err"] = True
         if r["lot"]:
             a["lots"].add(r["lot"])
         for f in ("lrec", "liss"):
@@ -295,7 +365,7 @@ def aggregate(rows, warehouses=None):
 
 # ---------------------------------------------------------------- قراءة التقرير السابق
 REG_COLS = {
-    "whs": ["WHS", "WH"],
+    "whs": ["WHS", "WHSE", "WH", "WAREHOUSE"],
     "item": ["ITEM NUMBER", "ITEM NAME"],
     "onhand": ["ON-HAND", "ON HAND"],
     "check": ["CHECK ON HAND"],
@@ -308,14 +378,23 @@ REG_COLS = {
 }
 
 
-def pick_latest_snapshot(wb):
-    """يختار آخر شيت تاريخ في تقرير المستخدم."""
-    dated = []
+def pick_latest_snapshot(wb, label=None):
+    """يختار آخر شيت تاريخ في تقرير المستخدم.
+    لو label موجود وفيه شيتات بإسم 'label-ddmmyy' (زي اللي البرنامج نفسه بيطلعه
+    لما يبقى فيه أكتر من شركة) بنفضّلها."""
+    dated, labelled = [], []
     for name in wb.sheetnames:
         d = parse_sheet_date(name)
-        if d is None:
+        if d is not None:
+            dated.append((name, d))
             continue
-        dated.append((name, d))
+        if label:
+            m = re.fullmatch(r"(.+?)[\s\-_]+(\d{6})", name.strip())
+            if m and norm(m.group(1)) == norm(label[:12]):
+                d2 = parse_sheet_date(m.group(2))
+                if d2 is not None:
+                    labelled.append((name, d2))
+    dated = labelled or dated
     if not dated:
         return None, None
     years = [d.year for _, d in dated if isinstance(d, dt.date)]
@@ -338,7 +417,10 @@ def pick_latest_snapshot(wb):
     return recent[-1]
 
 
-def read_register(path, sheet=None):
+TOTAL_LABELS = {"الإجمالي", "الاجمالي", "اجمالي", "إجمالي", "TOTAL", "TOTALS", "GRAND TOTAL", "SUM"}
+
+
+def read_register(path, sheet=None, label=None):
     """يقرأ تقرير الديد ستوك السابق (آخر شيت تاريخ) كسجل أصناف."""
     if not path:
         return [], None, None
@@ -350,8 +432,10 @@ def read_register(path, sheet=None):
             sys.exit("الشيت '%s' مش موجود. المتاح: %s" % (sheet, ", ".join(wb.sheetnames)))
         ws = wb[sheet]
         asof = parse_sheet_date(sheet)
+        if not isinstance(asof, dt.date):   # None أو ("no_year", m, d)
+            asof = None
     else:
-        name, asof = pick_latest_snapshot(wb)
+        name, asof = pick_latest_snapshot(wb, label)
         if name is None:
             wb.close()
             sys.exit("مش لاقي شيت تاريخ (زي 311026) في التقرير السابق.")
@@ -380,6 +464,8 @@ def read_register(path, sheet=None):
     for row in ws.iter_rows(min_row=hr + 1, values_only=True):
         item = get(row, "item")
         if item is None or str(item).strip() == "":
+            continue
+        if norm(item) in TOTAL_LABELS:   # صف الإجمالي اللي البرنامج بيكتبه آخر الـ Snapshot
             continue
         price = to_num(get(row, "price"))
         reg.append({
@@ -412,16 +498,15 @@ def read_price_master(path):
         wb.close()
         return prices
     ws = wb["Details"]
-    header_row = None
-    for r in range(1, min(5, ws.max_row) + 1):
-        vals = [norm(c.value) for c in ws[r]]
+    header_row, hvals = None, None
+    for r, row in enumerate(ws.iter_rows(min_row=1, max_row=5, values_only=True), start=1):
+        vals = [norm(c) for c in row]
         if any(v == "ITEM NAME" for v in vals):
-            header_row = r
+            header_row, hvals = r, vals
             break
     if header_row is None:
         wb.close()
         return prices
-    hvals = [norm(c.value) for c in ws[header_row]]
     price_cols = [i for i, h in enumerate(hvals)
                   if h.startswith("PRICE") and "TOTAL" not in h]
     item_i = hvals.index("ITEM NAME")
@@ -440,9 +525,32 @@ def read_price_master(path):
 
 
 # ---------------------------------------------------------------- بناء البيانات
+def first_positive(*vals):
+    """أول قيمة موجبة (الصفر و None بيتعاملوا كـ 'مفيش')."""
+    for v in vals:
+        if v:
+            return v
+    return None
+
+
+def safe_sheet_name(name, existing):
+    """اسم شيت صالح في Excel (من غير الرموز الممنوعة)، أقصى 31 حرف، ومش مكرر."""
+    base = re.sub(r"[\[\]:*?/\\]", "-", str(name)).strip().strip("'") or "Sheet"
+    base = base[:31]
+    taken = {n.lower() for n in existing}
+    cand, n = base, 2
+    while cand.lower() in taken:
+        suffix = "~%d" % n
+        cand = base[:31 - len(suffix)] + suffix
+        n += 1
+    return cand
+
+
 def build_company(label, export_path, prev_path, opts):
-    inv_rows = read_inventory(export_path)
-    reg, prev_asof, prev_sheet = read_register(prev_path, opts.prev_sheet)
+    warnings = []
+    inv_rows, notes = read_inventory(export_path)
+    warnings.extend(notes)
+    reg, prev_asof, prev_sheet = read_register(prev_path, opts.prev_sheet, label)
     prices = read_price_master(prev_path)
 
     # المخازن: من الإعدادات، أو من التقرير السابق، أو كل المخازن
@@ -453,66 +561,135 @@ def build_company(label, export_path, prev_path, opts):
     else:
         whs_filter = None
 
+    # مخازن في التصدير عليها مخزون وبره الفلتر: ما تتجاهلش في صمت
+    if whs_filter:
+        extra = {}
+        for r in inv_rows:
+            w = norm(r["whs"])
+            if w and w not in whs_filter and (r["onhand"] or 0) > 0:
+                extra.setdefault(r["whs"], set()).add(r["key"])
+        for w, its in sorted(extra.items()):
+            warnings.append(
+                "المخزن %s فيه %d صنف عليه مخزون وهو مش في مخازن التقرير السابق — اتجاهل. "
+                "لو عايزه يدخل: --warehouses %s" % (
+                    w, len(its), ",".join(sorted(whs_filter | {norm(w)}))))
+
     agg = aggregate(inv_rows, whs_filter)
 
-    # تاريخ التقرير: من الإدخال أو آخر حركة في التصدير
-    dates = [d for a in agg.values() for d in (a["lrec"], a["liss"]) if d]
-    asof = opts.asof or (max(dates) if dates else dt.date.today())
+    # لو أغلب الأصناف من غير تواريخ، غالباً صيغة التاريخ اتغيرت والمرشحين هيبقوا غلط
+    live = [a for a in agg.values() if (a["onhand"] or 0) > 0]
+    no_dates = [a for a in live if not a["lrec"] and not a["liss"]]
+    if live:
+        share = len(no_dates) / len(live)
+        if len(live) >= 20 and share >= 0.9 and not getattr(opts, "allow_missing_dates", False):
+            sys.exit(
+                "%d من %d صنف عليه مخزون من غير أي تاريخ استلام/صرف — غالباً صيغة التاريخ في التصدير "
+                "اتغيرت أو العمود مش L rec / L iss.\nمراجعة الأعمدة أولاً، ولو ده صح ضيف "
+                "--allow-missing-dates." % (len(no_dates), len(live)))
+        if share > 0.25:
+            warnings.append("%d من %d صنف عليه مخزون من غير تواريخ حركة — هيظهروا مرشحين." % (
+                len(no_dates), len(live)))
 
-    reg_keys = {(norm(r["whs"]), r["key"]) for r in reg}
-    reg_by_item = {}
+    # تاريخ التقرير: من الإدخال أو آخر حركة في التصدير (من غير تواريخ المستقبل)
+    limit = dt.date.today() + dt.timedelta(days=1)
+    dates = [d for a in agg.values() for d in (a["lrec"], a["liss"]) if d and d <= limit]
+    asof = opts.asof or (max(dates) if dates else dt.date.today())
+    if not opts.asof and (dt.date.today() - asof).days > 5:
+        warnings.append("تاريخ التقرير اتاخد من آخر حركة في التصدير (%s) وده أقدم من النهارده بـ %d يوم. "
+                        "لو التصدير اتسحب في تاريخ تاني استخدم --as-of." % (
+                            asof.strftime("%d/%m/%Y"), (dt.date.today() - asof).days))
+    if prev_asof and asof < prev_asof:
+        warnings.append("تاريخ التقرير الحالي (%s) أقدم من التقرير السابق (%s) — اتأكد إنك مختار "
+                        "الملفين صح." % (asof.strftime("%d/%m/%Y"), prev_asof.strftime("%d/%m/%Y")))
+
+    # السجل: صف واحد لكل (مخزن + صنف). المكرر بيتدمج عشان الكمية متتحسبش مرتين
+    groups, order = {}, []
     for r in reg:
-        reg_by_item.setdefault(r["key"], []).append(r)
+        k = (norm(r["whs"]), r["key"])
+        if k not in groups:
+            groups[k] = []
+            order.append(k)
+        groups[k].append(r)
+    reg_whs_by_item = {}
+    for (w, key) in order:
+        reg_whs_by_item.setdefault(key, set()).add(w)
+    agg_by_item = {}
+    for kk, v in agg.items():
+        agg_by_item.setdefault(kk[1], []).append((kk, v))
 
     rows, dropped, issues, seen = [], [], [], set()
 
-    for r in reg:
-        k = (norm(r["whs"]), r["key"])
+    for k in order:
+        members = groups[k]
+        r = dict(members[0])
+        if len(members) > 1:
+            vals = [reg_value(m) for m in members]
+            r["onhand"] = sum(m["onhand"] or 0.0 for m in members)
+            r["check"] = sum(m["check"] or 0.0 for m in members)
+            r["value"] = sum(v or 0.0 for v in vals) if any(v is not None for v in vals) else None
+            r["price"] = first_positive(*[m["price"] for m in members]) or members[0]["price"]
+            cats_diff = len({norm(m["category"]) for m in members if m["category"]}) > 1
+            issues.append({"type": "صف مكرر", "whs": r["whs"], "item": r["item"],
+                           "detail": "الصنف مكرر %d مرات في التقرير السابق — اتدمج في صف واحد%s" % (
+                               len(members), " (والتصنيفات مختلفة، اتاخد الأول)" if cats_diff else "")})
         a = agg.get(k)
         moved = False
         if a is None:
-            # الصنف اتنقل لمخزن تاني؟ ندوّر عليه في مخزن مش محجوز لصف تاني
-            claimed = {norm(o["whs"]) for o in reg_by_item.get(r["key"], [])}
-            cands = [v for kk, v in agg.items() if kk[1] == r["key"] and kk[0] not in claimed]
-            if len(cands) == 1:
-                a = cands[0]
+            # الصنف اتنقل لمخزن تاني؟ ندوّر عليه في مخزن مش محجوز لصف تاني ولسه متاخدش
+            claimed = reg_whs_by_item.get(r["key"], set())
+            cands = [v for kk, v in agg_by_item.get(r["key"], [])
+                     if kk[0] not in claimed and (norm(v["whs"]), v["key"]) not in seen]
+            pool = [v for v in cands if (v["onhand"] or 0) > 0] or cands
+            if len(pool) == 1:
+                a = pool[0]
                 moved = True
-            elif len(cands) > 1:
-                a = max(cands, key=lambda x: x["onhand"])
+            elif len(pool) > 1:
+                a = max(pool, key=lambda x: x["onhand"])
                 moved = True
                 issues.append({"type": "اتنقل مخزن", "whs": r["whs"], "item": r["item"],
                                "detail": "الصنف موجود في أكتر من مخزن — اتاخد أكبر كمية (%s)" % a["whs"]})
-        if a is None or (a["onhand"] or 0) <= 0:
+
+        value_prev = r["value"] if r["value"] is not None else (
+            r["onhand"] * r["price"] if r["price"] else None)
+
+        qty_now = (a["onhand"] or 0.0) if a is not None else 0.0
+        if a is not None and a.get("err"):
+            issues.append({"type": "خطأ في On-hand", "whs": a["whs"], "item": r["item"],
+                           "detail": "On-hand فيه خطأ (#N/A أو غيره) في التصدير — الكمية ممكن تكون ناقصة"})
+            if qty_now <= 0:
+                qty_now = r["onhand"]   # ما نشيلش الصنف بسبب خطأ في الخلية
+
+        if a is None or qty_now <= 0:
             dropped.append({
                 "whs": r["whs"], "item": r["item"], "qty_prev": r["onhand"],
-                "value_prev": r["value"] if r["value"] is not None else
-                (r["onhand"] * r["price"] if r["price"] else None),
+                "value_prev": value_prev,
                 "category": r["category"],
                 "why": "مش موجود في التصدير" if a is None else "المخزون بقى صفر/سالب",
             })
             continue
         seen.add((norm(a["whs"]), a["key"]))
-        price = r["price"] if r["price"] is not None else (
-            a["price"] if a["price"] is not None else prices.get(r["key"]))
+        # السعر: من التقرير السابق، ولو صفر/فاضي من التصدير، ولو لسه من شيت Details
+        price = first_positive(r["price"], a["price"], prices.get(r["key"]))
+        if price is None:
+            price = r["price"]          # None أو 0 → بيظهر في Issues
         if moved:
             issues.append({"type": "اتنقل مخزن", "whs": r["whs"], "item": r["item"],
                            "detail": "المخزن في التصدير: %s" % a["whs"]})
         rows.append({
             "company": label, "whs": a["whs"], "item": r["item"], "name": a["name"],
-            "category": r["category"], "qty": a["onhand"], "price": price,
-            "value": (a["onhand"] * price) if price is not None else None,
+            "category": r["category"], "qty": qty_now, "price": price,
+            "value": (qty_now * price) if price is not None else None,
             "check": r["check"], "lines": r["lines"],
             "lrec": a["lrec"] or r["lrec"], "liss": a["liss"] or r["liss"],
             "qty_prev": r["onhand"], "price_prev": r["price"],
-            "value_prev": r["value"] if r["value"] is not None else
-            (r["onhand"] * r["price"] if r["price"] else None),
+            "value_prev": value_prev,
             "status": "متابعة", "moved_from": r["whs"] if moved else "",
         })
 
     # مرشحين جداد: في التصدير، مش في السجل، ومحققين شرط الركود
     candidates = []
     for k, a in agg.items():
-        if (a["onhand"] or 0) <= 0 or k in seen or a["key"] in reg_by_item:
+        if (a["onhand"] or 0) <= 0 or k in seen or a["key"] in reg_whs_by_item:
             continue
         age_iss = (asof - a["liss"]).days if a["liss"] else None
         age_rec = (asof - a["lrec"]).days if a["lrec"] else None
@@ -520,7 +697,7 @@ def build_company(label, export_path, prev_path, opts):
         no_rec = age_rec is None or age_rec >= opts.no_receipt_days
         if not (no_issue and no_rec):
             continue
-        price = a["price"] if a["price"] is not None else prices.get(a["key"])
+        price = first_positive(a["price"], prices.get(a["key"]))
         candidates.append({
             "company": label, "whs": a["whs"], "item": a["item"], "name": a["name"],
             "qty": a["onhand"], "price": price,
@@ -549,10 +726,12 @@ def build_company(label, export_path, prev_path, opts):
                            "detail": "مفيش سعر للصنف — القيمة اتحسبت صفر"})
         elif r["price"] == 0:
             issues.append({"type": "سعر = صفر", "whs": r["whs"], "item": r["item"],
-                           "detail": "السعر صفر في التقرير السابق"})
+                           "detail": "السعر صفر في التقرير السابق ومفيش سعر بديل في التصدير ولا في Details"})
         if not r["category"]:
             issues.append({"type": "ناقص تصنيف", "whs": r["whs"], "item": r["item"],
                            "detail": "الصنف مش متصنّف — لازم تحدد الـ Category"})
+    for w in warnings:
+        issues.append({"type": "تنبيه", "whs": "—", "item": "—", "detail": w})
 
     rows.sort(key=lambda r: (-(r["value"] or 0), r["item"]))
     return {
@@ -560,6 +739,7 @@ def build_company(label, export_path, prev_path, opts):
         "prev": os.path.basename(prev_path) if prev_path else "",
         "prev_sheet": prev_sheet, "prev_asof": prev_asof, "asof": asof,
         "rows": rows, "dropped": dropped, "candidates": candidates, "issues": issues,
+        "warnings": warnings,
         "register": reg, "agg": agg, "warehouses": whs_filter,
         "inv_count": len(inv_rows), "inv_items": len({r["key"] for r in inv_rows}),
     }
@@ -843,8 +1023,10 @@ def write_changes(ws, results):
 
         # أصناف خرجت
         if res["dropped"]:
-            style_section(ws, row, "أصناف خرجت من التقرير (%d) — مخزون صفر أو مش موجود في التصدير"
-                          % len(res["dropped"]), 9)
+            dropped_total = sum((x["value_prev"] or 0.0) for x in res["dropped"])
+            style_section(ws, row, "أصناف خرجت من التقرير (%d) — إجمالي قيمتها السابقة %s ج.م — "
+                          "مخزون صفر أو مش موجود في التصدير"
+                          % (len(res["dropped"]), "{:,.0f}".format(dropped_total)), 9)
             row += 1
             hdr = ["المخزن", "الصنف", "التصنيف", "الكمية السابقة", "القيمة السابقة", "السبب"]
             for i, h in enumerate(hdr, start=1):
@@ -980,7 +1162,8 @@ def write_issues(ws, results):
         ws.cell(row=3, column=i, value=h)
     style_header(ws, 3, len(hdr))
     row = 4
-    order = ["ناقص سعر", "سعر = صفر", "ناقص تصنيف", "اتنقل مخزن"]
+    order = ["تنبيه", "خطأ في On-hand", "ناقص سعر", "سعر = صفر", "ناقص تصنيف",
+             "صف مكرر", "اتنقل مخزن"]
     for res in results:
         items = sorted(res["issues"], key=lambda i: (order.index(i["type"]) if i["type"] in order else 99,
                                                      i["item"]))
@@ -989,14 +1172,18 @@ def write_issues(ws, results):
             ws.cell(row=row, column=2, value=i["type"])
             ws.cell(row=row, column=3, value=i["whs"])
             ws.cell(row=row, column=4, value=i["item"])
-            ws.cell(row=row, column=5, value=i["detail"])
+            dc = ws.cell(row=row, column=5, value=i["detail"])
+            dc.alignment = Alignment(wrap_text=True, vertical="top")
             if i["type"] == "ناقص سعر":
                 for j in range(1, 6):
                     ws.cell(row=row, column=j).fill = PatternFill("solid", fgColor=RED)
+            elif i["type"] in ("تنبيه", "خطأ في On-hand"):
+                for j in range(1, 6):
+                    ws.cell(row=row, column=j).fill = PatternFill("solid", fgColor=YELLOW)
             row += 1
     if row == 4:
         ws.cell(row=4, column=1, value="تمام — مفيش مشاكل.").font = Font(italic=True)
-    set_widths(ws, [14, 16, 10, 26, 55])
+    set_widths(ws, [14, 16, 10, 26, 90])
     ws.freeze_panes = "A4"
 
 
@@ -1030,7 +1217,11 @@ README_LINES = [
     ("p", "• تاريخ التقرير بيتاخد من آخر حركة استلام أو صرف في التصدير، إلا لو حددت --as-of 2026-11-30."),
     ("p", "• لو شيت المخزون مش موجود في التصدير، البرنامج بيقولك أسماء الشيتات اللي لقاها ومش بيكمّل."),
     ("p", "• الصنف اللي مش موجود خالص في التصدير بيتحسب إن مخزونه خلص، وبيظهر في Changes تحت أصناف خرجت من التقرير. راجعه لو مش متأكد."),
-    ("s", "٦) نصيحة"),
+    ("s", "٦) التنبيهات"),
+    ("p", "أي حاجة مشبوهة في التصدير بتتطبع في الشاشة وبتظهر في شيت Issues بنوع «تنبيه»: تواريخ مش مفهومة أو في المستقبل، خطأ #N/A في On-hand، مخزن في التصدير مش في التقرير السابق (بيتجاهل لحد ما تحدده بـ --warehouses)، أو تاريخ التقرير أقدم من النهارده."),
+    ("p", "لو أغلب الأصناف من غير أي تاريخ استلام/صرف البرنامج بيوقف (غالباً صيغة التاريخ اتغيرت). كمّل بـ --allow-missing-dates لو ده مقصود."),
+    ("p", "السعر الصفر في التقرير السابق بيتبدّل بسعر التصدير أو آخر سعر في Details لو موجود، ولو ملقاش بيظهر في Issues."),
+    ("s", "٧) نصيحة"),
     ("p", "بعد ما تخلص، صنّف الأصناف الجديدة في شيت Snapshot واحفظ الملف. الدورة الجاية استخدم الملف ده كـ prev، وهيكمل من غير ما ينسى حاجة."),
 ]
 
@@ -1092,6 +1283,8 @@ def parse_args(argv=None):
     p.add_argument("--no-issue-days", type=int, default=None, help="أقل مدة من غير صرف (افتراضي 365).")
     p.add_argument("--no-receipt-days", type=int, default=None, help="أقل مدة من غير استلام (افتراضي 365).")
     p.add_argument("--min-value", type=float, default=None, help="أقل قيمة للصنف المرشح (اختياري).")
+    p.add_argument("--allow-missing-dates", action="store_true",
+                   help="كمّل حتى لو أغلب الأصناف من غير تواريخ استلام/صرف.")
     p.add_argument("--include-candidates", action="store_true",
                    help="إضافة المرشحين للتقرير على طول.")
     p.add_argument("--new-category", default="NEW - classify", help="تصنيف المرشحين المضافين.")
@@ -1149,6 +1342,8 @@ def main(argv=None):
             res["candidates"] = [c for c in res["candidates"]
                                  if (c["value"] or 0) >= opts.min_value]
         results.append(res)
+        for w in res["warnings"]:
+            print("   ⚠ " + w)
         print("   %d صنف في التقرير | القيمة %s | مرشحين %d | خرجوا %d | مشاكل %d" % (
             len(res["rows"]), "{:,.0f}".format(sum(fmt_money(r["value"]) for r in res["rows"])),
             len(res["candidates"]), len(res["dropped"]), len(res["issues"])))
@@ -1170,7 +1365,7 @@ def main(argv=None):
     for res in results:
         name = ("%s" % res["asof"].strftime("%d%m%y")) if len(results) == 1 else \
             ("%s-%s" % (res["label"][:12], res["asof"].strftime("%d%m%y")))
-        write_snapshot(wb.create_sheet(name[:31]), res)
+        write_snapshot(wb.create_sheet(safe_sheet_name(name, wb.sheetnames)), res)
     write_candidates(wb.create_sheet("Candidates"), results, opts)
     write_issues(wb.create_sheet("Issues"), results)
     write_readme(wb.create_sheet("Readme"))
